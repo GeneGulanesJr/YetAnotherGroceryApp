@@ -5,16 +5,27 @@
  */
 import cors from "@fastify/cors";
 import fastify, { type FastifyInstance } from "fastify";
+import { toNodeHandler } from "better-auth/node";
 
-import { createAuthPreHandler, createJwtPreHandler, type AuthOptions } from "./auth.js";
+import { createAuthPreHandler, createSessionPreHandler } from "./auth.js";
+import { createAuth, type Auth } from "./auth-instance.js";
 import {
   getSpendingByCategory,
   getSpendingByStore,
   getPriceWatch,
   getSpendingSeries,
   getSpendingSummary,
+  searchProducts,
+  getProductAnalytics,
+  getStoreAnalytics,
+  getCategoryAnalytics,
+  getShoppingBehavior,
+  getPriceIntelligence,
+  getReceiptAnalytics,
+  getSavingsSummary,
   type AnalyticsFilters,
   type Granularity,
+  type SearchFilters,
 } from "./analytics/queries.js";
 import { loadConfig, type Config } from "./config.js";
 import type { ApiDb } from "./db/client.js";
@@ -25,8 +36,8 @@ import { DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE, pullDelta } from "./sync/pull.js";
 export interface AppOptions {
   db: ApiDb;
   config: Config;
-  /** Auth overrides (test seam: stub token verification). */
-  auth?: AuthOptions;
+  /** Auth instance override (test seam); defaults to a Better Auth instance on `db`. */
+  auth?: Auth;
 }
 
 export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
@@ -39,18 +50,30 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
 
   app.get("/health", async () => ({ status: "ok", time: Date.now() }));
 
-  // Clerk JWT verification on protected routes; device-identity-only mode
-  // when no CLERK_SECRET_KEY is configured (see auth.ts).
-  const syncAuth = createAuthPreHandler({
-    secretKey: config.clerkSecretKey,
-    ...options.auth,
-  });
-  const analyticsAuth = createJwtPreHandler({
-    secretKey: config.clerkSecretKey,
-    ...options.auth,
-  });
+  // Better Auth owns /api/auth/*; protected routes resolve sessions through
+  // the same instance (see auth.ts). AUTH_REQUIRED=false keeps the legacy
+  // device-identity-only mode for local development and tests.
+  const auth = options.auth ?? createAuth(db, config);
+  const guard = { auth, required: config.authRequired };
+  const syncAuth = createAuthPreHandler(guard);
+  const analyticsAuth = createSessionPreHandler(guard);
 
-  // Sync routes: device identity + optional Clerk JWT.
+  const authHandler = toNodeHandler(auth);
+  // Encapsulated so the no-op body parser only applies to auth routes:
+  // Better Auth reads the raw request stream itself.
+  await app.register(
+    async function authRoutes(scope) {
+      scope.removeAllContentTypeParsers();
+      scope.addContentTypeParser("*", (_request, _payload, done) => done(null));
+      scope.all("/*", async (request, reply) => {
+        reply.hijack();
+        await authHandler(request.raw, reply.raw);
+      });
+    },
+    { prefix: "/api/auth" },
+  );
+
+  // Sync routes: device identity + session (when AUTH_REQUIRED).
   await app.register(
     async function syncRoutes(sync) {
       sync.addHook("preHandler", syncAuth);
@@ -90,7 +113,7 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
     { prefix: "/sync" },
   );
 
-  // Analytics routes: read-only aggregations, same auth as sync (auth.ts).
+  // Analytics routes: read-only aggregations, session-guarded (auth.ts).
   await app.register(
     async function analyticsRoutes(analytics) {
       analytics.addHook("preHandler", analyticsAuth);
@@ -110,6 +133,13 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
             return "currency must be a non-empty string";
           }
           filters.currency = value.trim();
+        }
+        if (query["tz"] !== undefined) {
+          const value = Number(query["tz"]);
+          if (!Number.isFinite(value)) {
+            return "tz must be a number of minutes";
+          }
+          filters.tzOffsetMinutes = value;
         }
         return filters;
       };
@@ -157,6 +187,96 @@ export async function buildApp(options: AppOptions): Promise<FastifyInstance> {
           return reply.code(400).send({ error: filters });
         }
         return getPriceWatch(db, filters);
+      });
+
+      // Search takes its own query shape (text, barcode, windows) on top of
+      // the shared analytics filters.
+      analytics.get("/search", async (request, reply) => {
+        const query = request.query as Record<string, unknown>;
+        const filters = parseFilters(query);
+        if (typeof filters === "string") {
+          return reply.code(400).send({ error: filters });
+        }
+        const search: SearchFilters = { ...filters };
+        for (const key of ["query", "barcode", "categoryId", "storeId"] as const) {
+          const value = query[key];
+          if (typeof value === "string" && value.trim() !== "") {
+            search[key] = value.trim();
+          }
+        }
+        for (const key of ["purchasedFrom", "purchasedTo", "minPriceMinor", "maxPriceMinor"] as const) {
+          const value = Number(query[key]);
+          if (Number.isFinite(value)) {
+            search[key] = value;
+          }
+        }
+        if (query["favoritesOnly"] === "true") {
+          search.favoritesOnly = true;
+        }
+        if (query["recentOnly"] === "true") {
+          search.recentOnly = true;
+        }
+        const limit = Number(query["limit"]);
+        if (Number.isInteger(limit) && limit > 0) {
+          search.limit = Math.min(limit, 500);
+        }
+        return searchProducts(db, search);
+      });
+
+      analytics.get("/products", async (request, reply) => {
+        const filters = parseFilters(request.query as Record<string, unknown>);
+        if (typeof filters === "string") {
+          return reply.code(400).send({ error: filters });
+        }
+        return getProductAnalytics(db, filters);
+      });
+
+      analytics.get("/stores", async (request, reply) => {
+        const filters = parseFilters(request.query as Record<string, unknown>);
+        if (typeof filters === "string") {
+          return reply.code(400).send({ error: filters });
+        }
+        return getStoreAnalytics(db, filters);
+      });
+
+      analytics.get("/categories", async (request, reply) => {
+        const filters = parseFilters(request.query as Record<string, unknown>);
+        if (typeof filters === "string") {
+          return reply.code(400).send({ error: filters });
+        }
+        return getCategoryAnalytics(db, filters);
+      });
+
+      analytics.get("/behavior", async (request, reply) => {
+        const filters = parseFilters(request.query as Record<string, unknown>);
+        if (typeof filters === "string") {
+          return reply.code(400).send({ error: filters });
+        }
+        return getShoppingBehavior(db, filters);
+      });
+
+      analytics.get("/price-intelligence", async (request, reply) => {
+        const filters = parseFilters(request.query as Record<string, unknown>);
+        if (typeof filters === "string") {
+          return reply.code(400).send({ error: filters });
+        }
+        return getPriceIntelligence(db, filters);
+      });
+
+      analytics.get("/receipts", async (request, reply) => {
+        const filters = parseFilters(request.query as Record<string, unknown>);
+        if (typeof filters === "string") {
+          return reply.code(400).send({ error: filters });
+        }
+        return getReceiptAnalytics(db, filters);
+      });
+
+      analytics.get("/savings", async (request, reply) => {
+        const filters = parseFilters(request.query as Record<string, unknown>);
+        if (typeof filters === "string") {
+          return reply.code(400).send({ error: filters });
+        }
+        return getSavingsSummary(db, filters);
       });
     },
     { prefix: "/analytics" },

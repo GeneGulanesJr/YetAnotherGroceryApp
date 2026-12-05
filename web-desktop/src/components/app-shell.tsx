@@ -3,7 +3,19 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect } from "react";
-import { LayoutDashboard, Menu, Package, Settings, ShoppingCart, Store, X, FileText } from "lucide-react";
+import {
+  LayoutDashboard,
+  Menu,
+  Package,
+  Settings,
+  ShoppingCart,
+  Store,
+  X,
+  FileText,
+  Search,
+  Lightbulb,
+  PiggyBank,
+} from "lucide-react";
 
 import { cn } from "@/lib/utils";
 import { AuthControls } from "@/components/auth-controls";
@@ -13,6 +25,9 @@ const navItems = [
   { href: "/", label: "Dashboard", icon: LayoutDashboard },
   { href: "/products", label: "Products", icon: Package },
   { href: "/stores", label: "Stores", icon: Store },
+  { href: "/search", label: "Search", icon: Search },
+  { href: "/insights", label: "Insights", icon: Lightbulb },
+  { href: "/savings", label: "Savings", icon: PiggyBank },
   { href: "/reports", label: "Reports", icon: FileText },
   { href: "/settings", label: "Settings", icon: Settings },
 ];

@@ -36,6 +36,13 @@
       "when": 1795474575035,
       "tag": "0004_image_cutouts",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1796452076357,
+      "tag": "0005_illegal_bastion",
+      "breakpoints": true
     }
   ]
 }

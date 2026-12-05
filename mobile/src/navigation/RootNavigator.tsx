@@ -5,10 +5,12 @@ import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
 
 import { AuthScreen } from "../screens/AuthScreen";
+import { CategoriesScreen } from "../screens/CategoriesScreen";
 import { LibraryScreen } from "../screens/LibraryScreen";
 import { ListsScreen } from "../screens/ListsScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
 import { ShoppingScreen } from "../screens/ShoppingScreen";
+import { StoresScreen } from "../screens/StoresScreen";
 import { ManualProductScreen } from "../screens/ManualProductScreen";
 import { PriceCaptureScreen } from "../screens/PriceCaptureScreen";
 import { PriceTagScreen } from "../screens/PriceTagScreen";
@@ -77,6 +79,8 @@ export function RootNavigator() {
         <Stack.Screen name="Lists" component={ListsScreen} options={{ title: "Lists" }} />
         <Stack.Screen name="Library" component={LibraryScreen} options={{ title: "Library" }} />
         <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: "Settings" }} />
+        <Stack.Screen name="Categories" component={CategoriesScreen} options={{ title: "Categories" }} />
+        <Stack.Screen name="Stores" component={StoresScreen} options={{ title: "Stores" }} />
         <Stack.Screen
           name="Auth"
           component={AuthScreen}

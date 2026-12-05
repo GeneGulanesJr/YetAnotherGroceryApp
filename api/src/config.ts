@@ -4,8 +4,14 @@ export interface Config {
   databaseUrl: string;
   /** CORS allow-origin value; empty string allows all origins (development). */
   allowedOrigin: string;
-  /** Clerk secret key; empty string runs protected routes without JWT auth. */
-  clerkSecretKey: string;
+  /** Better Auth signing secret; empty falls back to Better Auth's dev default. */
+  authSecret: string;
+  /** Public base URL of this API, used by Better Auth for cookies and links. */
+  authBaseUrl: string;
+  /** Extra Better Auth trusted origins, comma-separated (e.g. the app scheme). */
+  trustedOrigins: string;
+  /** False = device-identity-only mode (local dev, tests). */
+  authRequired: boolean;
 }
 
 function intEnv(name: string, fallback: number): number {
@@ -25,6 +31,9 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): Config {
     port: intEnv("PORT", 8787),
     databaseUrl: env.DATABASE_URL ?? "file:local.db",
     allowedOrigin: env.ALLOWED_ORIGIN ?? "",
-    clerkSecretKey: env.CLERK_SECRET_KEY ?? "",
+    authSecret: env.BETTER_AUTH_SECRET ?? "",
+    authBaseUrl: env.BETTER_AUTH_URL ?? "",
+    trustedOrigins: env.TRUSTED_ORIGINS ?? "",
+    authRequired: (env.AUTH_REQUIRED ?? "true") !== "false",
   };
 }

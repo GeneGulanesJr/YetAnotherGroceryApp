@@ -13,6 +13,8 @@ export type RootStackParamList = {
   Library: { productId?: string } | undefined;
   Settings: undefined;
   Auth: undefined;
+  Categories: undefined;
+  Stores: undefined;
   Scanner: undefined;
   ProductResolve: { barcode: string; format?: string };
   SnapItem: undefined;

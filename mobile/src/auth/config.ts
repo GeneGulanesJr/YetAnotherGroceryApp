@@ -1,5 +1,4 @@
-// Inlined by Expo from .env.local at build time (EXPO_PUBLIC_* convention).
-export const clerkPublishableKey = process.env.EXPO_PUBLIC_CLERK_PUBLISHABLE_KEY ?? "";
+import { getApiBaseUrl } from "../config";
 
-/** Sign-in is optional: a build without a key runs fully offline, with no account option. */
-export const authConfigured = clerkPublishableKey.length > 0;
+/** Accounts live on the shared backend; without a base URL the app is offline-only. */
+export const authConfigured = getApiBaseUrl() !== null;

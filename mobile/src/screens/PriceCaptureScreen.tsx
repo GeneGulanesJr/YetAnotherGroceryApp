@@ -5,7 +5,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { AppTextInput, Chip, Field, Notice, PrimaryButton, Text } from "../components/ui";
 import { getDatabase } from "../db/database";
 import { getDefaultCurrency } from "../db/repositories/meta";
-import { recordPrice } from "../db/repositories/prices";
+import { assessProductPrice, recordPrice } from "../db/repositories/prices";
 import {
   addProductToTrip,
   getActiveTrip,
@@ -134,6 +134,35 @@ export function PriceCaptureScreen({ navigation, route }: PriceCaptureProps) {
           </Text>
         </View>
       ) : null}
+
+      {(() => {
+        const parsed = parseMoney(amount, currency);
+        if (amount.trim() === "" || parsed.amountMinor <= 0) {
+          return null;
+        }
+        const assessment = assessProductPrice(getDatabase(), productId, parsed.amountMinor);
+        if (assessment === null) {
+          return null;
+        }
+        const label =
+          assessment.verdict === "below"
+            ? "below your usual price"
+            : assessment.verdict === "above"
+              ? "above your usual price"
+              : "about your usual price";
+        return (
+          <View className="mb-5">
+            <Notice tone={assessment.goodDeal ? "brand" : "caution"} icon={assessment.goodDeal ? "pricetag-outline" : "trending-up-outline"}>
+              {assessment.goodDeal ? "Good deal. " : ""}
+              This is {label}
+              {assessment.verdict !== "average"
+                ? ` (${formatMoney({ amountMinor: Math.abs(assessment.differenceFromAverageMinor), currency })} ${assessment.verdict === "below" ? "less" : "more"} than the ${formatMoney({ amountMinor: assessment.averagePriceMinor, currency })} average)`
+                : ""}
+              .
+            </Notice>
+          </View>
+        );
+      })()}
 
       {tripActive ? (
         <View className="mb-5">

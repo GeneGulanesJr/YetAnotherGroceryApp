@@ -220,5 +220,5 @@ npx eas-cli build -p android --profile development  # dev client APK for iterati
 - The sync **backend** implementing `/sync/push` + `/sync/pull` over Turso
   (set `extra.apiBaseUrl` in app.json or via EAS env when it ships; the
   client is complete and tested)
-- Auth (Clerk) and image upload to object storage (backend-boundary items)
+- Image upload to object storage (backend-boundary item; accounts now use Better Auth)
 - E2E tests (Detox)
