@@ -22,15 +22,23 @@ import {
 import { getDatabase } from "../db/database";
 import { listLists, type ListSummaryLine } from "../db/repositories/lists";
 import { getDefaultCurrency } from "../db/repositories/meta";
-import { searchProducts, type ProductListItem } from "../db/repositories/products";
+import { latestPriceForProduct } from "../db/repositories/prices";
+import {
+  listFavoriteProducts,
+  listFrequentlyPurchasedProducts,
+  listRecentlyPurchasedProducts,
+  type ProductListItem,
+} from "../db/repositories/products";
 import { listReceipts, type ReceiptSummaryLine } from "../db/repositories/receipts";
 import { ensureStore, listStores } from "../db/repositories/stores";
 import {
+  addProductToTrip,
   cancelTrip,
   completeTrip,
   getActiveTrip,
   getTripPurchases,
   getTripStore,
+  getTripSummary,
   listTrips,
   removePurchase,
   setPurchaseQuantity,
@@ -66,7 +74,7 @@ function loadView(): TripView {
   const runs = listTrips(db, { status: "completed" });
   const receipts = listReceipts(db);
   const lists = listLists(db);
-  const products = searchProducts(db, "", { limit: 3 });
+  const products = listRecentlyPurchasedProducts(db, { limit: 3 });
   const trip = getActiveTrip(db) ?? null;
   if (trip === null) {
     return { trip: null, store: null, lines: [], totalMinor: 0, runs, receipts, lists, products };
@@ -108,6 +116,11 @@ export function ShoppingScreen({ navigation }: { navigation: ShoppingNavigation 
     totalMinor: number;
     budgetMinor: number | null;
     currency: string;
+    savingsMinor: number;
+    overchargeMinor: number;
+    discrepancyCount: number;
+    mostExpensive: string | null;
+    categoryCount: number;
   } | null>(null);
 
   // Stable identity or useFocusEffect re-runs every render (update loop).
@@ -123,13 +136,25 @@ export function ShoppingScreen({ navigation }: { navigation: ShoppingNavigation 
     if (view.trip === null) {
       return;
     }
+    const tripId = view.trip.id;
+    completeTrip(getDatabase(), tripId);
+    // Spec: the post-checkout summary includes savings, discrepancies, the
+    // most expensive item and spending by category.
+    const tripSummary = getTripSummary(getDatabase(), tripId);
     setSummary({
       items: view.lines.length,
       totalMinor: view.totalMinor,
       budgetMinor: view.trip.budgetMinor,
       currency: view.trip.currency ?? getDefaultCurrency(getDatabase()),
+      savingsMinor: tripSummary?.totalSavingsMinor ?? 0,
+      overchargeMinor: tripSummary?.overchargeMinor ?? 0,
+      discrepancyCount: tripSummary?.pricingDiscrepancyCount ?? 0,
+      mostExpensive:
+        tripSummary?.mostExpensiveItem === null || tripSummary === null
+          ? null
+          : `${tripSummary.mostExpensiveItem.productName} (${formatMoney({ amountMinor: tripSummary.mostExpensiveItem.lineTotalMinor, currency: tripSummary.currency ?? getDefaultCurrency(getDatabase()) })})`,
+      categoryCount: tripSummary?.spendingByCategory.length ?? 0,
     });
-    completeTrip(getDatabase(), view.trip.id);
     refresh();
   };
 
@@ -160,6 +185,22 @@ export function ShoppingScreen({ navigation }: { navigation: ShoppingNavigation 
               {status.over
                 ? `▲ ${money(-status.remainingMinor)} over the ${money(summary.budgetMinor ?? 0)} budget`
                 : `✓ ${money(status.remainingMinor)} under the ${money(summary.budgetMinor ?? 0)} budget`}
+            </Text>
+          ) : null}
+          {summary.savingsMinor > 0 ? (
+            <Text tone="under" className="mt-2 font-semibold">
+              Saved {money(summary.savingsMinor)} against shelf prices.
+            </Text>
+          ) : null}
+          {summary.overchargeMinor > 0 ? (
+            <Text tone="caution" className="mt-2 font-semibold">
+              Overcharged {money(summary.overchargeMinor)} — {summary.discrepancyCount} discrepancy
+              {summary.discrepancyCount === 1 ? "" : "ies"} vs the shelf.
+            </Text>
+          ) : null}
+          {summary.mostExpensive !== null ? (
+            <Text tone="meta" className="mt-2">
+              Most expensive: {summary.mostExpensive}.
             </Text>
           ) : null}
           <View className="mt-8">
@@ -303,7 +344,7 @@ export function ShoppingScreen({ navigation }: { navigation: ShoppingNavigation 
             ) : (
               <PrimaryButton label="Grocery run" icon="add" onPress={() => setStartOpen(true)} />
             )}
-            <HomeSections view={view} navigation={navigation} />
+            <HomeSections view={view} setView={setView} navigation={navigation} />
             <SectionHead title="Past runs" />
           </View>
         }
@@ -374,10 +415,60 @@ function SectionHead({ title, onSeeAll }: { title: string; onSeeAll?: () => void
  * Lists and Library on the home page, so neither needs a tab: list cards
  * open that list; the search box and product rows open the Library.
  */
-function HomeSections({ view, navigation }: { view: TripView; navigation: ShoppingNavigation }) {
+function HomeSections({ view, setView, navigation }: { view: TripView; setView: (view: TripView) => void; navigation: ShoppingNavigation }) {
   const { t, shadow } = useTheme();
+  const db = getDatabase();
+  // Quick add: favourites first, then frequently bought, deduped, capped.
+  const quickAdd = [
+    ...listFavoriteProducts(db, { limit: 10 }),
+    ...listFrequentlyPurchasedProducts(db, { limit: 10 }),
+  ].filter(
+    (product, index, all) => all.findIndex((other) => other.id === product.id) === index,
+  );
+  const currency = view.trip?.currency ?? getDefaultCurrency(getDatabase());
   return (
     <View>
+      {view.trip !== null && quickAdd.length > 0 ? (
+        <View>
+          <SectionHead title="Quick add" />
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-2 pb-2 pr-2 pt-0.5">
+            {quickAdd.map((product) => (
+              <Pressable
+                key={product.id}
+                onPress={() => {
+                  const lastPrice = latestPriceForProduct(db, product.id);
+                  if (view.trip === null || lastPrice === undefined) {
+                    navigation.navigate("Library", { productId: product.id });
+                    return;
+                  }
+                  addProductToTrip(db, {
+                    tripId: view.trip.id,
+                    productId: product.id,
+                    storeId: view.trip.storeId,
+                    currency: lastPrice.currency,
+                    shelfPriceMinor: lastPrice.regularPriceMinor,
+                    expectedUnitPriceMinor: lastPrice.regularPriceMinor,
+                  });
+                  setView(loadView());
+                }}
+                accessibilityRole="button"
+                accessibilityLabel={`Add ${product.name} to the run at its last price`}
+                android_ripple={{ color: t.line }}
+                style={{ boxShadow: shadow }}
+                className="min-h-10 max-w-48 justify-center rounded-full border-2 border-outline bg-card px-3"
+              >
+                <Text variant="meta" className="font-semibold" numberOfLines={1}>
+                  {product.name}
+                  {product.lastPriceMinor !== null
+                    ? ` · ${formatMoney({ amountMinor: product.lastPriceMinor, currency: product.lastCurrency ?? currency })}`
+                    : ""}
+                </Text>
+              </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      ) : null}
+
       <SectionHead title="Lists" onSeeAll={() => navigation.navigate("Lists")} />
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerClassName="gap-3 pb-2 pr-2 pt-0.5">
         {view.lists.map((list) => (

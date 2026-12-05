@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { Alert, FlatList, Pressable, View } from "react-native";
+import { Alert, FlatList, Pressable, ScrollView, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -20,11 +20,14 @@ import {
   convertListToTrip,
   createList,
   deleteList,
+  estimateListTotalByStore,
   listItems,
   listLists,
   removeListItem,
   setListItemPurchased,
+  suggestFrequentProducts,
   type ListSummaryLine,
+  type ProductSuggestion,
 } from "../db/repositories/lists";
 import type { RootStackParamList } from "../navigation/types";
 import { useTokens } from "../theme/tokens";
@@ -119,6 +122,26 @@ export function ListsScreen({
   );
 }
 
+function StoreEstimate({ listId, itemCount }: { listId: string; itemCount: number }) {
+  // Recomputed on every render of the modal — cheap and always in sync with the items.
+  const estimates = estimateListTotalByStore(getDatabase(), listId);
+  void itemCount;
+  if (estimates.length === 0 || estimates[0].estimatedTotalMinor <= 0) {
+    return null;
+  }
+  const baseline = estimates[0];
+  const cheapestStore = estimates.length > 1 ? estimates[1] : null;
+  const currency = baseline.currency;
+  return (
+    <Text variant="meta" tone="meta" className="mt-1">
+      About {formatMoney({ amountMinor: baseline.estimatedTotalMinor, currency })} total
+      {cheapestStore !== null && cheapestStore.storeName !== null
+        ? ` · at ${cheapestStore.storeName}: ${formatMoney({ amountMinor: cheapestStore.estimatedTotalMinor, currency })}${cheapestStore.complete ? "" : " (partial)"}`
+        : ""}
+    </Text>
+  );
+}
+
 function CreateListModal({
   visible,
   onClose,
@@ -169,9 +192,26 @@ function ListDetailModal({
 }) {
   const [newItemName, setNewItemName] = useState("");
   const [itemList, setItemList] = useState(() => listItems(getDatabase(), list.id));
+  const [suggestions, setSuggestions] = useState(() =>
+    suggestFrequentProducts(getDatabase(), { listId: list.id, limit: 6 }),
+  );
   const t = useTokens();
 
-  const refreshItems = () => setItemList(listItems(getDatabase(), list.id));
+  const refreshItems = () => {
+    setItemList(listItems(getDatabase(), list.id));
+    setSuggestions(suggestFrequentProducts(getDatabase(), { listId: list.id, limit: 6 }));
+  };
+
+  const addSuggestion = (suggestion: ProductSuggestion) => {
+    addListItem(getDatabase(), {
+      listId: list.id,
+      productId: suggestion.productId,
+      quantity: suggestion.suggestedQuantity,
+      estimatedPriceMinor: suggestion.estimatedPriceMinor,
+      currency: suggestion.currency,
+    });
+    refreshItems();
+  };
 
   const addItem = () => {
     if (newItemName.trim() === "") {
@@ -200,6 +240,36 @@ function ListDetailModal({
     <FullScreenModal onClose={onClose}>
       <View className="flex-1 px-5 pt-6">
         <Text variant="display">{list.name}</Text>
+      <StoreEstimate listId={list.id} itemCount={itemList.length} />
+
+      {suggestions.length > 0 ? (
+        <View className="mt-3">
+          <Text variant="label" tone="secondary">
+            You often buy
+          </Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mt-2">
+            <View className="flex-row gap-2">
+              {suggestions.map((suggestion) => (
+                <Pressable
+                  key={suggestion.productId}
+                  onPress={() => addSuggestion(suggestion)}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Add ${suggestion.productName}, usually ${suggestion.suggestedQuantity}`}
+                  android_ripple={{ color: t.line }}
+                  className="min-h-10 justify-center rounded-full border-2 border-outline bg-card px-3"
+                >
+                  <Text variant="meta" className="font-semibold">
+                    {suggestion.productName} ×{suggestion.suggestedQuantity}
+                    {suggestion.estimatedPriceMinor !== null
+                      ? ` · ${formatMoney({ amountMinor: suggestion.estimatedPriceMinor, currency: suggestion.currency ?? "PHP" })}`
+                      : ""}
+                  </Text>
+                </Pressable>
+              ))}
+            </View>
+          </ScrollView>
+        </View>
+      ) : null}
 
         <FlatList
           data={itemList}

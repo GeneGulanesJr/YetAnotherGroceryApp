@@ -123,5 +123,13 @@ export const migrations: EmbeddedMigration[] = [
       "CREATE INDEX `receipt_aliases_deleted_at_idx` ON `receipt_aliases` (`deleted_at`);",
       "CREATE INDEX `receipt_aliases_sync_status_idx` ON `receipt_aliases` (`sync_status`);"
     ]
+  },
+  {
+    id: "0004_purchase_package_columns",
+    statements: [
+      "ALTER TABLE `purchases` ADD `package_quantity` integer;",
+      "ALTER TABLE `purchases` ADD `package_size` text;",
+      "ALTER TABLE `purchases` ADD `unit` text;"
+    ]
   }
 ];

@@ -1,26 +1,26 @@
 /**
- * Bridge between Clerk's React session and the non-React API clients
- * (`ApiDataSource`, sync transport). `ApiAuthBridge` registers Clerk's
- * `getToken` on mount; the fetch clients call `getApiAuthToken()` so every
- * backend request carries the signed-in user's JWT.
+ * Session token shared by the Better Auth client and the non-React API
+ * clients (`ApiDataSource`, sync transport).
+ *
+ * The web and Tauri builds are both static/ client-rendered, so there is no
+ * Next.js server to hold a session cookie: the `bearer` plugin on the backend
+ * accepts `Authorization: Bearer <session token>` instead, and the token
+ * lives in localStorage.
  */
 
-type TokenGetter = () => Promise<string | null>;
+const TOKEN_KEY = "yaga.bearer-token";
 
-let tokenGetter: TokenGetter | null = null;
-
-export function setApiTokenGetter(getter: TokenGetter | null): void {
-  tokenGetter = getter;
-}
-
-/** Signed-in user's Clerk session JWT, or null when signed out/unavailable. */
+/** Signed-in session token, or null when signed out / during prerender. */
 export async function getApiAuthToken(): Promise<string | null> {
-  if (tokenGetter === null) {
-    return null;
-  }
-  try {
-    return await tokenGetter();
-  } catch {
-    return null;
-  }
+  return typeof localStorage === "undefined" ? null : localStorage.getItem(TOKEN_KEY);
 }
+
+export function setApiAuthToken(token: string): void {
+  localStorage.setItem(TOKEN_KEY, token);
+}
+
+export function clearApiAuthToken(): void {
+  localStorage.removeItem(TOKEN_KEY);
+}
+
+export { TOKEN_KEY };

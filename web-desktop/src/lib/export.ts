@@ -74,7 +74,7 @@ export interface CsvDataset {
   rows: Record<string, unknown>[];
 }
 
-function dataset(
+export function dataset(
   filename: string,
   headers: string[],
   rows: Record<string, unknown>[],

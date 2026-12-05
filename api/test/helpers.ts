@@ -34,7 +34,11 @@ export const testConfig: Config = {
   port: 0,
   databaseUrl: ":memory:",
   allowedOrigin: "",
-  clerkSecretKey: "",
+  authSecret: "test-secret-test-secret-test-secret",
+  authBaseUrl: "",
+  trustedOrigins: "",
+  /** Open mode: sync.test.ts / analytics.test.ts cover the pre-auth contract. */
+  authRequired: false,
 };
 
 export async function buildTestApp(db: ApiDb): Promise<FastifyInstance> {

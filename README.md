@@ -34,7 +34,7 @@ personal analytics to help users make smarter shopping decisions.
 | `web-desktop/` | Next.js 14 web app + Tauri 2 desktop shell — the analytics surface | **Data foundation live**: SQLite replica + SQL analytics via DataSource, dashboard wired, pull-sync + CSV exports |
 | `site/`, `worker/`, `wrangler.jsonc` | Landing page with a playable cart demo, plus the APK download from Cloudflare R2, served by the `yetanothergroceryapp` Worker (deploys on merge to `main`) | Live |
 | `design/logo/` | Final "yaga" logo (Jade Palengke): SVG/PNG, generator scripts, app icon/splash sources, colour research | Final |
-| `api/` | Shared sync + analytics backend (Fastify + Drizzle, file/libSQL) | **Dev-ready**: sync push/pull + analytics endpoints, 20 tests; deployment + Clerk auth pending |
+| `api/` | Shared sync + analytics backend (Fastify + Drizzle, file/libSQL) | **Dev-ready**: Better Auth accounts + sync push/pull + analytics endpoints; deployment pending |
 | `specs.md` | Functional/product specification | Stable |
 | `tech.mobile.md` | Mobile technical requirements (+ implementation status) | Source of truth for mobile |
 | `tech.desktop.md` | Web/desktop technical requirements | Design only |
@@ -83,5 +83,5 @@ fallback) live in [`mobile/README.md`](mobile/README.md).
       LWW, tombstones, idempotency + analytics endpoints matching the
       desktop client contract — dev-ready, deployment pending
 - [ ] EAS builds (dev APK for OCR validation + signed preview APK) — on demand
-- [ ] Deploy backend + Clerk auth; end-to-end sync across surfaces
-- [ ] Background tasks, auth (Clerk), Detox E2E
+- [ ] Deploy backend; end-to-end sync across surfaces
+- [ ] Image upload to object storage, Detox E2E

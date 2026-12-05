@@ -32,13 +32,15 @@ npm start       # node dist/server.js
 
 Configuration (`.env`, see `.env.example`): `PORT` (8787), `DATABASE_URL`
 (`file:local.db`, bare path, or `:memory:`), `ALLOWED_ORIGIN` (CORS; empty
-allows all).
+allows all), `BETTER_AUTH_SECRET`, `BETTER_AUTH_URL`, `TRUSTED_ORIGINS`,
+`AUTH_REQUIRED` (default `true`).
 
 ## Endpoints
 
 | Method | Path | Description |
 | --- | --- | --- |
 | GET | `/health` | Liveness probe. |
+| ALL | `/api/auth/*` | Better Auth handler (sign-up, sign-in, session, sign-out). |
 | POST | `/sync/push` | `PushBatchRequest` in, `PushBatchResponse` out. |
 | GET | `/sync/pull?cursor=&limit=` | `PullDeltaResponse` page; `limit` 1–500, default 200. |
 | GET | `/analytics/spending-summary?rangeDays=&currency=` | `SpendingSummary[]` |
@@ -50,16 +52,18 @@ allows all).
 **Auth.** `/sync/*` routes require an `X-Device-Id` header (401 without) and
 reject a body `deviceId` that differs from it (403).
 
-When `CLERK_SECRET_KEY` is set, protected routes additionally require a valid
-`Authorization: Bearer <jwt>` issued by that Clerk instance — sync routes need
-both the header and the token; analytics routes need only the token. Without
-the key (local dev, tests) the server runs in device-identity-only mode and
-analytics stay open. Verification lives in `src/auth.ts`
-(`createAuthPreHandler` / `createJwtPreHandler`, Clerk JWKS via
-`@clerk/backend`). Remaining work (`AUTH_TODO` in `src/auth.ts`): bind JWT
-subjects to device ids via a device-registration table and scope queries by
-the authenticated user — the canonical tables are still keyed by `device_id`
-and pull is global.
+Accounts are **Better Auth** (email + password) mounted at `/api/auth/*`,
+backed by the `auth_*` tables in the same SQLite database. Protected routes
+additionally require a valid session, accepted either as the session cookie
+(the Expo client stores it in SecureStore) or as
+`Authorization: Bearer <session token>` (the `bearer` plugin — used by the
+web/desktop build and the mobile sync transport). Set `AUTH_REQUIRED=false`
+for local development and tests to keep the pre-auth contract:
+device-identity-only sync and open analytics. Guards live in `src/auth.ts`
+(`createAuthPreHandler` / `createSessionPreHandler`). Remaining work
+(`AUTH_TODO` in `src/auth.ts`): bind sessions to device ids via a
+device-registration table and scope queries by the authenticated user — the
+canonical tables are still keyed by `device_id` and pull is global.
 
 ## Protocol summary (wire types in `src/protocol.ts`)
 
@@ -148,8 +152,8 @@ migrations at boot, and shuts down gracefully on SIGINT/SIGTERM.
 
 ## Auth TODO
 
-JWT verification is live (see **Auth** above). What remains in `src/auth.ts`
-(`AUTH_TODO`): bind the JWT subject to device ids via a device-registration
+Session verification is live (see **Auth** above). What remains in `src/auth.ts`
+(`AUTH_TODO`): bind the session user to device ids via a device-registration
 table, and scope all queries by the authenticated user — the canonical tables
 are still keyed by `device_id` and pull is global. No secret material lives
 here.

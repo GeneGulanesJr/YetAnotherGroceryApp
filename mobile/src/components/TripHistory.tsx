@@ -1,13 +1,31 @@
+import { useState } from "react";
 import { FlatList, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 
-import { FullScreenModal, PrimaryButton, Text } from "./ui";
+import { FullScreenModal, PrimaryButton, Text, AppTextInput } from "./ui";
 import { useTokens } from "../theme/tokens";
 import { getDatabase } from "../db/database";
 import { getDefaultCurrency } from "../db/repositories/meta";
-import type { ReceiptSummaryLine } from "../db/repositories/receipts";
-import { getTripPurchases, type TripSummaryLine } from "../db/repositories/trips";
+import {
+  getReceiptFindings,
+  type ReceiptFinding,
+  type ReceiptSummaryLine,
+} from "../db/repositories/receipts";
+import {
+  getTripDetail,
+  getTripSummary,
+  setTripNotes,
+  type TripCategorySpend,
+  type TripMostExpensiveItem,
+  type TripSummaryLine,
+} from "../db/repositories/trips";
 import { formatMoney } from "../utils/money";
+
+const FINDING_ICON: Record<ReceiptFinding["kind"], string> = {
+  "duplicate-charge": "copy-outline",
+  "wrong-quantity": "duplicate-outline",
+  "missing-discount": "pricetag-outline",
+};
 
 /**
  * Receipts attached to runs, newest first, with any overcharge against the
@@ -62,8 +80,28 @@ export function TripDetailModal({
   trip: TripSummaryLine;
   onClose: () => void;
 }) {
-  const lines = getTripPurchases(getDatabase(), trip.id);
-  const currency = trip.currency ?? getDefaultCurrency(getDatabase());
+  const db = getDatabase();
+  const detail = getTripDetail(db, trip.id);
+  const summary = getTripSummary(db, trip.id);
+  const currency = trip.currency ?? getDefaultCurrency(db);
+  const [notes, setNotes] = useState(detail?.notes ?? "");
+  const [notesSaved, setNotesSaved] = useState(false);
+  const findings = detail === null ? [] : detail.receipts.flatMap((receipt) => getReceiptFindings(db, receipt.id));
+
+  if (detail === null || summary === null) {
+    return (
+      <FullScreenModal onClose={onClose}>
+        <View className="flex-1 justify-center px-5">
+          <Text tone="secondary">This run is no longer available.</Text>
+          <View className="mt-6">
+            <PrimaryButton label="Close" variant="secondary" onPress={onClose} />
+          </View>
+        </View>
+      </FullScreenModal>
+    );
+  }
+
+  const money = (amountMinor: number) => formatMoney({ amountMinor, currency });
 
   return (
     <FullScreenModal onClose={onClose}>
@@ -77,16 +115,49 @@ export function TripDetailModal({
         </Text>
 
         <FlatList
-          data={lines}
+          data={detail.lines}
           keyExtractor={(line) => line.id}
           className="mt-4 flex-1"
           ListEmptyComponent={<Text tone="meta">No purchases recorded.</Text>}
+          ListHeaderComponent={
+            <View>
+              <RunSummary
+                totalMinor={summary.totalMinor}
+                currency={currency}
+                savingsMinor={summary.totalSavingsMinor}
+                overchargeMinor={summary.overchargeMinor}
+                discrepancyCount={summary.pricingDiscrepancyCount}
+                mostExpensive={summary.mostExpensiveItem}
+                byCategory={summary.spendingByCategory}
+                money={money}
+              />
+              {findings.length > 0 ? <FindingsBlock findings={findings} money={money} /> : null}
+              <NotesBlock
+                notes={notes}
+                saved={notesSaved}
+                onChange={(value) => {
+                  setNotes(value);
+                  setNotesSaved(false);
+                }}
+                onSave={() => {
+                  setTripNotes(db, trip.id, notes);
+                  setNotesSaved(true);
+                }}
+              />
+              <Text variant="title" className="mb-1 mt-6 min-h-12 py-3">
+                Items
+              </Text>
+            </View>
+          }
           renderItem={({ item }) => (
             <View className="flex-row items-center gap-3 border-b-2 border-line py-3">
               <View className="flex-1">
                 <Text>{item.productName}</Text>
                 <Text variant="meta" tone="meta">
                   × {item.quantity}
+                  {item.priceDiscrepancyMinor !== null && item.priceDiscrepancyMinor !== 0
+                    ? ` · receipt ${item.priceDiscrepancyMinor > 0 ? "+" : "−"}${formatMoney({ amountMinor: Math.abs(item.priceDiscrepancyMinor), currency: item.currency })}`
+                    : ""}
                 </Text>
               </View>
               <Text>
@@ -99,7 +170,7 @@ export function TripDetailModal({
         <View className="flex-row items-baseline justify-between py-4">
           <Text tone="secondary">Total</Text>
           <Text variant="title" tone="brand">
-            {formatMoney({ amountMinor: trip.totalMinor, currency })}
+            {money(detail.totalMinor)}
           </Text>
         </View>
         <View className="pb-4">
@@ -107,5 +178,143 @@ export function TripDetailModal({
         </View>
       </View>
     </FullScreenModal>
+  );
+}
+
+function RunSummary({
+  totalMinor,
+  currency,
+  savingsMinor,
+  overchargeMinor,
+  discrepancyCount,
+  mostExpensive,
+  byCategory,
+  money,
+}: {
+  totalMinor: number;
+  currency: string;
+  savingsMinor: number;
+  overchargeMinor: number;
+  discrepancyCount: number;
+  mostExpensive: TripMostExpensiveItem | null;
+  byCategory: TripCategorySpend[];
+  money: (amountMinor: number) => string;
+}) {
+  const t = useTokens();
+  return (
+    <View>
+      <View className="mt-4 gap-2">
+        {savingsMinor > 0 ? (
+          <View className="flex-row items-center gap-2">
+            <Ionicons name="trending-down" size={16} color={t.under} />
+            <Text tone="under" className="font-semibold">
+              Saved {money(savingsMinor)} against the shelf prices
+            </Text>
+          </View>
+        ) : null}
+        {overchargeMinor > 0 ? (
+          <View className="flex-row items-center gap-2">
+            <Ionicons name="trending-up" size={16} color={t.cautionFg} />
+            <Text tone="caution" className="font-semibold">
+              Overcharged {money(overchargeMinor)}
+            </Text>
+          </View>
+        ) : null}
+        {discrepancyCount > 0 ? (
+          <Text tone="meta">
+            {discrepancyCount} price discrepancy{discrepancyCount === 1 ? "" : "ies"} between shelf
+            and receipt.
+          </Text>
+        ) : null}
+        {mostExpensive !== null ? (
+          <Text tone="meta">
+            Most expensive: {mostExpensive.productName} × {mostExpensive.quantity} (
+            {money(mostExpensive.lineTotalMinor)}).
+          </Text>
+        ) : null}
+      </View>
+      {byCategory.length > 1 || (byCategory.length === 1 && byCategory[0].categoryName !== null) ? (
+        <View className="mt-4 rounded-2xl border-2 border-outline bg-card p-4">
+          <Text variant="label" tone="secondary">
+            By category
+          </Text>
+          {byCategory.map((bucket) => (
+            <View key={bucket.categoryId ?? "none"} className="mt-2 flex-row items-baseline justify-between gap-3">
+              <Text tone="secondary">{bucket.categoryName ?? "Uncategorized"}</Text>
+              <Text className="font-semibold">
+                {formatMoney({ amountMinor: bucket.totalMinor, currency })}
+              </Text>
+            </View>
+          ))}
+        </View>
+      ) : null}
+    </View>
+  );
+}
+
+function FindingsBlock({ findings, money }: { findings: ReceiptFinding[]; money: (amountMinor: number) => string }) {
+  const t = useTokens();
+  return (
+    <View className="mt-4">
+      <Text variant="label" tone="secondary">
+        Receipt check
+      </Text>
+      {findings.map((finding) => (
+        <View key={finding.receiptLineId + finding.kind} className="mt-2 flex-row items-start gap-2">
+          <Ionicons
+            name={FINDING_ICON[finding.kind] as never}
+            size={16}
+            color={t.cautionFg}
+            style={{ marginTop: 3 }}
+          />
+          <View className="flex-1">
+            <Text variant="meta" className="font-semibold">
+              {finding.message}
+            </Text>
+            {finding.amountMinor !== 0 ? (
+              <Text variant="meta" tone="meta">
+                {money(Math.abs(finding.amountMinor))}
+              </Text>
+            ) : null}
+          </View>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+function NotesBlock({
+  notes,
+  saved,
+  onChange,
+  onSave,
+}: {
+  notes: string;
+  saved: boolean;
+  onChange: (value: string) => void;
+  onSave: () => void;
+}) {
+  return (
+    <View className="mt-6">
+      <Text variant="label" tone="secondary">
+        Notes
+      </Text>
+      <AppTextInput
+        value={notes}
+        onChangeText={onChange}
+        placeholder="Anything worth remembering about this run"
+        multiline
+        className="mt-2"
+      />
+      {saved ? (
+        <Text variant="meta" tone="meta" className="mt-1">
+          Saved.
+        </Text>
+      ) : (
+        <View className="mt-2 self-start">
+          <PrimaryButton label="Save note" variant="secondary" onPress={onSave} />
+        </View>
+      )}
+    </View>
   );
 }

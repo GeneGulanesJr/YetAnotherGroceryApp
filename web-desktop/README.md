@@ -124,7 +124,7 @@ surfaces described in the technical requirements.
 
 - The backend itself (analytics endpoints + `/sync/push` + `/sync/pull`);
   `ApiDataSource` documents the contract and is dormant until then
-- Clerk authentication (`@clerk/nextjs`) and protected routes
+- Server-side route protection (auth is client-side against the backend's Better Auth endpoints)
 - Desktop write path: delta-sync engine over the local replica (the mobile
   protocol and engine are the reference implementation)
 - Rollup maintenance jobs, TanStack Table data tables, search, and report

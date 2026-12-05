@@ -1,7 +1,10 @@
 "use client";
 
-import { SignInButton, SignUpButton, SignedIn, SignedOut, UserButton } from "@clerk/nextjs";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 
+import { authClient } from "@/lib/auth-client";
+import { clearApiAuthToken } from "@/lib/auth-token";
 import { cn } from "@/lib/utils";
 
 const baseItem =
@@ -18,6 +21,15 @@ export function AuthControls({
   variant?: "header" | "sidebar";
   className?: string;
 }) {
+  const router = useRouter();
+  const { data: session } = authClient.useSession();
+
+  async function signOut() {
+    await authClient.signOut();
+    clearApiAuthToken();
+    router.refresh();
+  }
+
   return (
     <div
       className={cn(
@@ -26,21 +38,27 @@ export function AuthControls({
         className,
       )}
     >
-      <SignedOut>
-        <SignInButton mode="modal">
-          <button type="button" className={variant === "sidebar" ? ghostItem : cn(ghostItem, "px-3")}>
+      {session ? (
+        <>
+          <span className={cn(ghostItem, "cursor-default")}>{session.user.email}</span>
+          <button
+            type="button"
+            onClick={() => void signOut()}
+            className={variant === "sidebar" ? ghostItem : cn(ghostItem, "px-3")}
+          >
+            Sign out
+          </button>
+        </>
+      ) : (
+        <>
+          <Link href="/sign-in" className={variant === "sidebar" ? ghostItem : cn(ghostItem, "px-3")}>
             Sign in
-          </button>
-        </SignInButton>
-        <SignUpButton mode="modal">
-          <button type="button" className={primaryItem}>
+          </Link>
+          <Link href="/sign-up" className={primaryItem}>
             Sign up
-          </button>
-        </SignUpButton>
-      </SignedOut>
-      <SignedIn>
-        <UserButton afterSignOutUrl="/" showName />
-      </SignedIn>
+          </Link>
+        </>
+      )}
     </div>
   );
 }
