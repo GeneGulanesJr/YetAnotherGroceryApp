@@ -24,7 +24,9 @@ import { getDatabase } from "../db/database";
 import { getDefaultCurrency } from "../db/repositories/meta";
 import {
   createReceiptWithLines,
+  getReceiptFindings,
   type ConfirmedReceiptLine,
+  type ReceiptFinding,
 } from "../db/repositories/receipts";
 import { getActiveTrip } from "../db/repositories/trips";
 import type { RootStackParamList } from "../navigation/types";
@@ -55,7 +57,7 @@ type Phase =
   | { step: "camera" }
   | { step: "processing" }
   | { step: "edit"; lines: EditableLine[]; rawOcrText: string | null; sourceImageId: string | null }
-  | { step: "saved"; totalMinor: number; overchargeMinor: number | null };
+  | { step: "saved"; totalMinor: number; overchargeMinor: number | null; findings: ReceiptFinding[] };
 
 let lineKey = 0;
 function nextKey(): string {
@@ -193,6 +195,7 @@ export function ReceiptCaptureScreen({ navigation }: ReceiptProps) {
       step: "saved",
       totalMinor: receipt.totalMinor ?? 0,
       overchargeMinor: receipt.overchargeMinor,
+      findings: getReceiptFindings(db, receipt.id),
     });
   };
 
@@ -222,7 +225,7 @@ export function ReceiptCaptureScreen({ navigation }: ReceiptProps) {
         <Text variant="title" tone="brand" className="mt-3">
           {formatMoney({ amountMinor: phase.totalMinor, currency })}
         </Text>
-        <View className="mt-4">
+        <View className="mt-4 gap-2">
           {over ? (
             <Notice>
               Possible overcharge of {formatMoney({ amountMinor: phase.overchargeMinor ?? 0, currency })}{" "}
@@ -233,6 +236,14 @@ export function ReceiptCaptureScreen({ navigation }: ReceiptProps) {
               Prices matched the shelf prices you recorded.
             </Notice>
           )}
+          {phase.findings.map((finding) => (
+            <Notice key={finding.receiptLineId + finding.kind} icon="warning-outline">
+              {finding.message}
+              {finding.amountMinor !== 0
+                ? ` (${formatMoney({ amountMinor: Math.abs(finding.amountMinor), currency })})`
+                : ""}
+            </Notice>
+          ))}
         </View>
         <View className="mt-8">
           <PrimaryButton label="Done" onPress={() => navigation.goBack()} />

@@ -259,3 +259,144 @@ export function getReceiptWithLines(
     .all();
   return { receipt, lines };
 }
+
+export type ReceiptFindingKind = "duplicate-charge" | "wrong-quantity" | "missing-discount";
+
+export interface ReceiptFinding {
+  kind: ReceiptFindingKind;
+  receiptLineId: string;
+  productId: string | null;
+  description: string;
+  /** Extra amount the receipt charged for this line; negative when under-recorded. */
+  amountMinor: number;
+  message: string;
+}
+
+/**
+ * Spec: "Highlight price mismatches, missing discounts, duplicate charges,
+ * incorrect quantities". Price mismatches already live on the purchase rows
+ * (`priceDiscrepancyMinor`); this adds the other three, derived from the saved
+ * receipt lines and the purchases they matched — no extra columns needed.
+ *
+ * - duplicate-charge: more than one product line resolved to the same product.
+ * - wrong-quantity: the receipt line's quantity differs from what was scanned.
+ * - missing-discount: the receipt charged more than the expected checkout
+ *   price recorded at the shelf.
+ */
+export function getReceiptFindings(db: Db, receiptId: string): ReceiptFinding[] {
+  const saved = getReceiptWithLines(db, receiptId);
+  if (saved === null) {
+    return [];
+  }
+  const linkedPurchases = db
+    .select()
+    .from(purchases)
+    .where(and(eq(purchases.receiptId, receiptId), isNull(purchases.deletedAt)))
+    .all();
+  const purchaseByLineId = new Map(
+    linkedPurchases
+      .filter((purchase) => purchase.receiptLineId !== null)
+      .map((purchase) => [purchase.receiptLineId as string, purchase]),
+  );
+
+  const findings: ReceiptFinding[] = [];
+  // Receipt lines that name the same item, in receipt order.
+  const linesByDescription = new Map<string, ReceiptLine[]>();
+  for (const line of saved.lines) {
+    if (line.lineType !== "product") {
+      continue;
+    }
+    const key = normalizeDescription(line.descriptionCorrected ?? line.descriptionRaw ?? "");
+    if (key === "") {
+      continue;
+    }
+    const group = linesByDescription.get(key);
+    if (group === undefined) {
+      linesByDescription.set(key, [line]);
+    } else {
+      group.push(line);
+    }
+  }
+
+  // Trip purchases the receipt could legitimately cover, by product name.
+  const tripPurchaseCounts = new Map<string, number>();
+  if (saved.receipt.tripId !== null) {
+    for (const { productName } of db
+      .select({ productName: products.name })
+      .from(purchases)
+      .innerJoin(products, eq(products.id, purchases.productId))
+      .where(
+        and(eq(purchases.tripId, saved.receipt.tripId), isNull(purchases.deletedAt)),
+      )
+      .all()) {
+      const name = normalizeDescription(productName);
+      for (const key of linesByDescription.keys()) {
+        if (name !== "" && (name.includes(key) || key.includes(name))) {
+          tripPurchaseCounts.set(key, (tripPurchaseCounts.get(key) ?? 0) + 1);
+        }
+      }
+    }
+  }
+
+  const seenDescriptions = new Set<string>();
+  for (const line of saved.lines) {
+    if (line.lineType !== "product") {
+      continue;
+    }
+    const description = line.descriptionCorrected ?? line.descriptionRaw ?? "Item";
+    const key = normalizeDescription(line.descriptionCorrected ?? line.descriptionRaw ?? "");
+    const purchase = purchaseByLineId.get(line.id);
+
+    // More receipt lines than scanned purchases for the same item: the extra
+    // lines are duplicate charges.
+    if (key !== "" && seenDescriptions.has(key)) {
+      const group = linesByDescription.get(key) ?? [];
+      const allowed = tripPurchaseCounts.get(key) ?? 0;
+      const position = group.indexOf(line);
+      if (position >= allowed) {
+        findings.push({
+          kind: "duplicate-charge",
+          receiptLineId: line.id,
+          productId: line.productId,
+          description,
+          amountMinor: line.lineTotalMinor ?? line.unitPriceMinor ?? 0,
+          message: `${description} is charged more than once.`,
+        });
+      }
+    }
+    if (key !== "") {
+      seenDescriptions.add(key);
+    }
+
+    if (purchase !== undefined && line.quantity !== null && line.quantity !== purchase.quantity) {
+      const unitPrice = line.unitPriceMinor ?? purchase.shelfPriceMinor;
+      findings.push({
+        kind: "wrong-quantity",
+        receiptLineId: line.id,
+        productId: line.productId,
+        description,
+        amountMinor: (line.quantity - purchase.quantity) * unitPrice,
+        message: `Receipt shows ${line.quantity}, you scanned ${purchase.quantity}.`,
+      });
+    }
+
+    if (
+      purchase !== undefined &&
+      purchase.expectedUnitPriceMinor !== null &&
+      line.unitPriceMinor !== null &&
+      line.unitPriceMinor > purchase.expectedUnitPriceMinor
+    ) {
+      findings.push({
+        kind: "missing-discount",
+        receiptLineId: line.id,
+        productId: line.productId,
+        description,
+        amountMinor:
+          (line.unitPriceMinor - purchase.expectedUnitPriceMinor) * purchase.quantity,
+        message: "The expected discount was not applied at checkout.",
+      });
+    }
+  }
+
+  return findings;
+}

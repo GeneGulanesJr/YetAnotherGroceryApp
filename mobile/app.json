@@ -96,7 +96,8 @@
             "backgroundColor": "#0F2226"
           }
         }
-      ]
+      ],
+      "expo-web-browser"
     ],
     "icon": "./assets/icon.png",
     "backgroundColor": "#CFEAE5"

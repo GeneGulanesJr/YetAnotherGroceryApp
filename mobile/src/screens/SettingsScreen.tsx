@@ -72,6 +72,25 @@ export function SettingsScreen() {
         </Text>
         <ThemePicker />
 
+        <Text variant="label" tone="secondary" className="mt-8">
+          Organize
+        </Text>
+        <View>
+          <ListRow
+            icon="folder-outline"
+            title="Categories"
+            detail="Add, rename, merge"
+            onPress={() => navigation.navigate("Categories")}
+          />
+          <ListRow
+            icon="storefront-outline"
+            title="Stores"
+            detail="Branches and addresses"
+            onPress={() => navigation.navigate("Stores")}
+            last
+          />
+        </View>
+
         {authConfigured ? (
           <>
             <Text variant="label" tone="secondary" className="mt-8">

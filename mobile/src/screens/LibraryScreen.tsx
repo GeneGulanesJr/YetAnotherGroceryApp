@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { FlatList, Pressable, View } from "react-native";
+import { FlatList, Pressable, ScrollView, View } from "react-native";
 import { useFocusEffect, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -7,6 +7,7 @@ import { ScreenContainer } from "../components/ScreenContainer";
 import {
   AppTextInput,
   BottomSheet,
+  Chip,
   EmptyState,
   Field,
   FullScreenModal,
@@ -15,6 +16,7 @@ import {
   Text,
 } from "../components/ui";
 import { getDatabase } from "../db/database";
+import { listCategories } from "../db/repositories/categories";
 import {
   archiveProduct,
   getProductDetail,
@@ -23,7 +25,8 @@ import {
   type ProductDetail,
   type ProductListItem,
 } from "../db/repositories/products";
-import { priceHistoryForProduct } from "../db/repositories/prices";
+import { priceHistoryForProduct, getProductPriceStats } from "../db/repositories/prices";
+import { getProductPurchaseStats } from "../db/repositories/products";
 import type { RootStackParamList } from "../navigation/types";
 import { useTokens } from "../theme/tokens";
 import { formatMoney } from "../utils/money";
@@ -40,6 +43,9 @@ export function LibraryScreen({
   route: RouteProp<RootStackParamList, "Library">;
 }) {
   const [query, setQuery] = useState("");
+  const [favoritesOnly, setFavoritesOnly] = useState(false);
+  const [categoryId, setCategoryId] = useState<string | null>(null);
+  const categories = listCategories(getDatabase());
   const [products, setProducts] = useState<ProductListItem[]>(() =>
     searchProducts(getDatabase(), ""),
   );
@@ -50,14 +56,38 @@ export function LibraryScreen({
   const [addOpen, setAddOpen] = useState(false);
 
   const refresh = useCallback(
-    () => setProducts(searchProducts(getDatabase(), query)),
-    [query],
+    () =>
+      setProducts(
+        searchProducts(getDatabase(), query, {
+          favoritesOnly: favoritesOnly || undefined,
+          categoryId: categoryId ?? undefined,
+        }),
+      ),
+    [query, favoritesOnly, categoryId],
   );
   useFocusEffect(refresh);
 
   const runSearch = (value: string) => {
     setQuery(value);
-    setProducts(searchProducts(getDatabase(), value));
+    setProducts(
+      searchProducts(getDatabase(), value, {
+        categoryId: categoryId ?? undefined,
+        favoritesOnly: favoritesOnly || undefined,
+      }),
+    );
+  };
+
+  const setFilter = (next: { favoritesOnly?: boolean; categoryId?: string | null }) => {
+    const nextFavorites = next.favoritesOnly ?? favoritesOnly;
+    const nextCategory = next.categoryId === undefined ? categoryId : next.categoryId;
+    setFavoritesOnly(nextFavorites);
+    setCategoryId(nextCategory);
+    setProducts(
+      searchProducts(getDatabase(), query, {
+        favoritesOnly: nextFavorites || undefined,
+        categoryId: nextCategory ?? undefined,
+      }),
+    );
   };
 
   const t = useTokens();
@@ -71,6 +101,26 @@ export function LibraryScreen({
           placeholder="Search products and brands"
           accessibilityLabel="Search products and brands"
         />
+
+        <ScrollView horizontal showsHorizontalScrollIndicator={false} className="mt-2">
+          <View className="flex-row">
+            <Chip
+              label="Favourites"
+              selected={favoritesOnly}
+              onPress={() => setFilter({ favoritesOnly: !favoritesOnly })}
+            />
+            {categories.map((category) => (
+              <Chip
+                key={category.id}
+                label={category.name}
+                selected={categoryId === category.id}
+                onPress={() =>
+                  setFilter({ categoryId: categoryId === category.id ? null : category.id })
+                }
+              />
+            ))}
+          </View>
+        </ScrollView>
 
         <FlatList
           data={products}
@@ -199,6 +249,8 @@ function ProductDetailModal({
           </Text>
         ) : null}
 
+        <ProductStatsBlock productId={product.id} />
+
         <Text variant="label" tone="secondary" className="mt-6">
           Price history
         </Text>
@@ -257,6 +309,60 @@ function ProductDetailModal({
         </View>
       </View>
     </FullScreenModal>
+  );
+}
+
+function ProductStatsBlock({ productId }: { productId: string }) {
+  const priceStats = getProductPriceStats(getDatabase(), productId);
+  const purchaseStats = getProductPurchaseStats(getDatabase(), productId);
+  if (priceStats === null && purchaseStats.purchaseCount === 0) {
+    return null;
+  }
+  const currency = priceStats?.currency ?? "PHP";
+  const row = (label: string, value: string) => (
+    <View key={label} className="mt-2 flex-row items-baseline justify-between gap-3">
+      <Text tone="secondary">{label}</Text>
+      <Text className="font-semibold">{value}</Text>
+    </View>
+  );
+  return (
+    <View className="mt-6 rounded-2xl border-2 border-outline bg-card p-4">
+      <Text variant="label" tone="secondary">
+        History
+      </Text>
+      {priceStats !== null
+        ? [
+            row("Lowest", formatMoney({ amountMinor: priceStats.lowestPriceMinor, currency })),
+            row("Highest", formatMoney({ amountMinor: priceStats.highestPriceMinor, currency })),
+            row("Average", formatMoney({ amountMinor: priceStats.averagePriceMinor, currency })),
+            row(
+              "Best price",
+              `${formatMoney({ amountMinor: priceStats.bestPriceMinor, currency })} on ${priceStats.bestPriceRecordedAt.toLocaleDateString()}`,
+            ),
+            priceStats.priceMovementMinor !== null
+              ? row(
+                  "Recent movement",
+                  `${priceStats.priceMovementMinor > 0 ? "▲" : "▼"} ${formatMoney({ amountMinor: Math.abs(priceStats.priceMovementMinor), currency })}`,
+                )
+              : null,
+          ]
+        : null}
+      {purchaseStats.purchaseCount > 0
+        ? [
+            row("Bought", `${purchaseStats.purchaseCount}×`),
+            row("Average quantity", String(purchaseStats.averageQuantity)),
+            purchaseStats.averageDaysBetweenPurchases !== null
+              ? row("About every", `${purchaseStats.averageDaysBetweenPurchases} days`)
+              : null,
+            purchaseStats.lastPurchasedAt !== null
+              ? row("Last bought", purchaseStats.lastPurchasedAt.toLocaleDateString())
+              : null,
+            purchaseStats.favoriteStoreName !== null
+              ? row("Favourite store", purchaseStats.favoriteStoreName)
+              : null,
+          ]
+        : null}
+    </View>
   );
 }
 

@@ -3,7 +3,7 @@ import { ScrollView, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 
 import { Card, EmptyState, Notice, PrimaryButton, Text } from "../components/ui";
-import { findByScan } from "../db/repositories/barcodes";
+import { findByScan, getProductPackageChange } from "../db/repositories/barcodes";
 import { getActiveTrip, addProductToTrip } from "../db/repositories/trips";
 import { latestPriceForProduct } from "../db/repositories/prices";
 import { getDefaultCurrency } from "../db/repositories/meta";
@@ -118,6 +118,26 @@ export function ProductResolveScreen({ navigation, route }: ResolveProps) {
           {product.packageSize} {product.unit ?? ""}
         </Text>
       ) : null}
+
+      {(() => {
+        const change = getProductPackageChange(getDatabase(), product.id);
+        if (change === null || !change.changed || change.lastPurchase === null) {
+          return null;
+        }
+        const recorded =
+          change.lastPurchase.packageQuantity !== null ? `${change.lastPurchase.packageQuantity} × ` : "";
+        return (
+          <View className="mt-4">
+            <Notice icon="resize-outline">
+              You last bought this as {recorded}
+              {change.lastPurchase.packageSize ?? "?"} {change.lastPurchase.unit ?? ""} — the library
+              now says {product.packageQuantity !== null ? `${product.packageQuantity} × ` : ""}
+              {product.packageSize} {product.unit ?? ""}. If the packaging really changed, keep it;
+              otherwise treat this as a different product below.
+            </Notice>
+          </View>
+        );
+      })()}
 
       <Card className="mt-6">
         <Text variant="label" tone="secondary">

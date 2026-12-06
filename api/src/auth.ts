@@ -1,19 +1,22 @@
 /**
- * Auth (spec: the backend owns authentication/authorization).
+ * Route guards (spec: the backend owns authentication/authorization).
  *
  * Two layers:
  * 1. Device identity — sync routes require an `X-Device-Id` header
  *    identifying the syncing device; push bodies must echo it.
- * 2. Clerk JWT — when CLERK_SECRET_KEY is configured, protected routes also
- *    require a valid `Authorization: Bearer <jwt>` issued by that Clerk
- *    instance; the verified subject lands on `request.userId`.
+ * 2. Better Auth session — when `AUTH_REQUIRED` is on (the default), protected
+ *    routes also require a valid session, sent either as the session cookie
+ *    (Expo client) or as `Authorization: Bearer <token>` (web/desktop and the
+ *    mobile sync transport). The user id lands on `request.userId`.
  *
- * Without a secret key (local dev, tests) the server runs in
- * device-identity-only mode, matching the pre-Clerk wire contract.
+ * `AUTH_REQUIRED=false` keeps the pre-auth wire contract for local
+ * development and tests: device identity only, analytics open.
  */
 
-import { verifyToken } from "@clerk/backend";
+import { fromNodeHeaders } from "better-auth/node";
 import type { FastifyReply, FastifyRequest } from "fastify";
+
+import type { Auth } from "./auth-instance.js";
 
 export const DEVICE_ID_HEADER = "x-device-id";
 
@@ -21,7 +24,7 @@ declare module "fastify" {
   interface FastifyRequest {
     /** Set by the auth preHandler once the device header is validated. */
     deviceId: string;
-    /** Clerk JWT subject; only set when Clerk auth is enabled and passes. */
+    /** Better Auth user id; only set when a session was required and found. */
     userId?: string;
   }
 }
@@ -39,89 +42,58 @@ export function checkDeviceId(headers: DeviceHeaders): string | null {
   return raw.trim();
 }
 
-export type TokenVerifier = (token: string) => Promise<{ sub: string }>;
-
-export interface AuthOptions {
-  /** Clerk secret key (sk_test_/sk_live_); empty or unset disables JWT auth. */
-  secretKey?: string;
-  /** Overridable for tests; defaults to verification against Clerk's JWKS. */
-  verify?: TokenVerifier;
+export interface AuthGuardOptions {
+  auth: Auth;
+  /** False = device-identity-only mode (local dev, tests). */
+  required: boolean;
 }
 
-const clerkVerifier =
-  (secretKey: string): TokenVerifier =>
-  async (token) => {
-    const payload = await verifyToken(token, { secretKey });
-    return { sub: payload.sub };
-  };
-
-interface ResolvedAuth {
-  verify: TokenVerifier;
-  enabled: boolean;
-}
-
-function resolveAuth(options: AuthOptions): ResolvedAuth {
-  return {
-    verify: options.verify ?? clerkVerifier(options.secretKey ?? ""),
-    enabled: Boolean(options.secretKey),
-  };
-}
-
-/** Verifies the bearer token when enabled; replies 401 and returns false on failure. */
-async function verifyJwt(
+/** Resolves the session when required; replies 401 and returns false on failure. */
+async function requireSession(
   request: FastifyRequest,
   reply: FastifyReply,
-  auth: ResolvedAuth,
+  options: AuthGuardOptions,
 ): Promise<boolean> {
-  if (!auth.enabled) {
+  if (!options.required) {
     return true;
-  }
-  const header = request.headers.authorization;
-  if (typeof header !== "string" || !header.startsWith("Bearer ")) {
-    void reply.code(401).send({ error: "missing bearer token" });
-    return false;
   }
   try {
-    const { sub } = await auth.verify(header.slice("Bearer ".length).trim());
-    if (!sub) {
-      throw new Error("token has no subject");
+    const session = await options.auth.api.getSession({
+      headers: fromNodeHeaders(request.headers),
+    });
+    if (!session?.user?.id) {
+      void reply.code(401).send({ error: "unauthorized" });
+      return false;
     }
-    request.userId = sub;
+    request.userId = session.user.id;
     return true;
   } catch {
-    void reply.code(401).send({ error: "invalid bearer token" });
+    void reply.code(401).send({ error: "unauthorized" });
     return false;
   }
 }
 
-/**
- * Sync-route auth: device header required, plus the Clerk bearer token when
- * the server is configured with a secret key.
- */
-export function createAuthPreHandler(options: AuthOptions = {}) {
-  const auth = resolveAuth(options);
-
+/** Sync-route guard: device header required, plus a session when enabled. */
+export function createAuthPreHandler(options: AuthGuardOptions) {
   return async function authPreHandler(request: FastifyRequest, reply: FastifyReply) {
     const deviceId = checkDeviceId(request.headers);
     if (deviceId === null) {
       return reply.code(401).send({ error: `missing ${DEVICE_ID_HEADER} header` });
     }
     request.deviceId = deviceId;
-    if (!(await verifyJwt(request, reply, auth))) {
+    if (!(await requireSession(request, reply, options))) {
       return reply;
     }
   };
 }
 
 /**
- * Analytics-route auth: Clerk bearer token when configured, open access when
- * not (device identity is a sync concept, not an analytics one).
+ * Analytics-route guard: session when enabled, open access when not (device
+ * identity is a sync concept, not an analytics one).
  */
-export function createJwtPreHandler(options: AuthOptions = {}) {
-  const auth = resolveAuth(options);
-
-  return async function jwtPreHandler(request: FastifyRequest, reply: FastifyReply) {
-    if (!(await verifyJwt(request, reply, auth))) {
+export function createSessionPreHandler(options: AuthGuardOptions) {
+  return async function sessionPreHandler(request: FastifyRequest, reply: FastifyReply) {
+    if (!(await requireSession(request, reply, options))) {
       return reply;
     }
   };
@@ -129,9 +101,9 @@ export function createJwtPreHandler(options: AuthOptions = {}) {
 
 export const AUTH_TODO = `
 TODO(auth): per-user data scoping (device registration).
-JWT verification is live (see createAuthPreHandler); what remains from the
+Session verification is live (see createAuthPreHandler); what remains from the
 original plan:
-  1. Bind the JWT subject to the device id (device registration table) and
+  1. Bind the session user to the device id (device registration table) and
      reject devices that do not belong to the authenticated user.
   2. Scope all queries (sync + analytics) by the authenticated user id —
      the canonical tables are still keyed by device_id only, and pull is

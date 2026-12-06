@@ -129,5 +129,13 @@ export const migrations: EmbeddedMigration[] = [
     statements: [
       "CREATE TABLE `image_cutouts` (\n\t`image_id` text PRIMARY KEY NOT NULL,\n\t`uri` text NOT NULL,\n\t`width` integer NOT NULL,\n\t`height` integer NOT NULL,\n\t`created_at` integer NOT NULL,\n\tFOREIGN KEY (`image_id`) REFERENCES `images`(`id`) ON UPDATE no action ON DELETE no action\n);"
     ]
+  },
+  {
+    id: "0005_illegal_bastion",
+    statements: [
+      "ALTER TABLE `purchases` ADD `package_quantity` integer;",
+      "ALTER TABLE `purchases` ADD `package_size` text;",
+      "ALTER TABLE `purchases` ADD `unit` text;"
+    ]
   }
 ];

@@ -271,6 +271,9 @@ const STATEMENTS: readonly string[] = [
     currency text NOT NULL,
     quantity integer DEFAULT 1 NOT NULL,
     barcode text,
+    package_quantity integer,
+    package_size text,
+    unit text,
     shelf_price_minor integer NOT NULL,
     unit_price_minor integer,
     expected_unit_price_minor integer,
@@ -380,6 +383,53 @@ const STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS sync_conflicts_record_idx ON sync_conflicts (table_name, record_id)`,
   `CREATE INDEX IF NOT EXISTS sync_conflicts_created_idx ON sync_conflicts (created_at)`,
+
+  // -- Better Auth tables (see auth-schema.ts) -------------------------------
+  `CREATE TABLE IF NOT EXISTS auth_user (
+    id text PRIMARY KEY NOT NULL,
+    name text NOT NULL,
+    email text NOT NULL UNIQUE,
+    email_verified integer DEFAULT 0 NOT NULL,
+    image text,
+    created_at integer NOT NULL,
+    updated_at integer NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS auth_session (
+    id text PRIMARY KEY NOT NULL,
+    user_id text NOT NULL REFERENCES auth_user (id) ON DELETE CASCADE,
+    token text NOT NULL UNIQUE,
+    expires_at integer NOT NULL,
+    ip_address text,
+    user_agent text,
+    created_at integer NOT NULL,
+    updated_at integer NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS auth_session_user_id_idx ON auth_session (user_id)`,
+  `CREATE TABLE IF NOT EXISTS auth_account (
+    id text PRIMARY KEY NOT NULL,
+    user_id text NOT NULL REFERENCES auth_user (id) ON DELETE CASCADE,
+    account_id text NOT NULL,
+    provider_id text NOT NULL,
+    access_token text,
+    refresh_token text,
+    id_token text,
+    access_token_expires_at integer,
+    refresh_token_expires_at integer,
+    scope text,
+    password text,
+    created_at integer NOT NULL,
+    updated_at integer NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS auth_account_user_id_idx ON auth_account (user_id)`,
+  `CREATE TABLE IF NOT EXISTS auth_verification (
+    id text PRIMARY KEY NOT NULL,
+    identifier text NOT NULL,
+    value text NOT NULL,
+    expires_at integer NOT NULL,
+    created_at integer NOT NULL,
+    updated_at integer NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS auth_verification_identifier_idx ON auth_verification (identifier)`,
 ];
 
 /** Runs every DDL statement once (IF NOT EXISTS keeps it idempotent) and seeds counters. */
@@ -387,10 +437,21 @@ export function migrate(db: ApiDb, nowMs: number = Date.now()): void {
   for (const statement of STATEMENTS) {
     db.sqlite.exec(statement);
   }
+  // Columns added after the first release: SQLite has no ADD COLUMN IF NOT EXISTS.
+  addColumnIfMissing(db, "purchases", "package_quantity", "package_quantity integer");
+  addColumnIfMissing(db, "purchases", "package_size", "package_size text");
+  addColumnIfMissing(db, "purchases", "unit", "unit text");
   db.sqlite
     .prepare(
       `INSERT INTO sync_meta (key, value, updated_at) VALUES ('server_seq', '0', ?)
        ON CONFLICT(key) DO NOTHING`,
     )
     .run(nowMs);
+}
+
+function addColumnIfMissing(db: ApiDb, table: string, column: string, ddl: string): void {
+  const columns = db.sqlite.prepare(`pragma table_info(${table})`).all() as { name: string }[];
+  if (!columns.some((existing) => existing.name === column)) {
+    db.sqlite.exec(`ALTER TABLE ${table} ADD COLUMN ${ddl}`);
+  }
 }

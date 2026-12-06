@@ -1,10 +1,11 @@
 import { AppState } from "react-native";
 
+import { getApiBaseUrl } from "../config";
 import { getDatabase } from "../db/database";
 import { getPendingMutationCount } from "../db/repositories/meta";
 import { useAppStore } from "../store/useAppStore";
 import { runSync, type SyncRunResult } from "./engine";
-import { createTransport, getApiBaseUrl } from "./transport";
+import { createTransport } from "./transport";
 
 /**
  * App-facing sync facade: the engine behind the store indicators and the

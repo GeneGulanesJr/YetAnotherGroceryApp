@@ -32,7 +32,7 @@ Implemented on the `feat/mobile-core-capture-mvp` branch; both build targets
   range filter, and loading/empty/error states.
 * `field_versions_json` parity with the mobile schema is restored (the
   earlier desktop copy had drifted).
-* Still pending: the backend (analytics endpoints + sync), Clerk auth,
+* Still pending: the backend deployment, image upload,
   desktop sync write path, rollup jobs, tables/search/exports, Playwright.
 
 ---
@@ -414,7 +414,7 @@ access
 
 The web application should:
 
-* Authenticate through Clerk.
+* Authenticate through Better Auth on the shared backend.
 * Request dashboard and report data from the backend API.
 * Use server-side requests from Server Components when beneficial.
 * Hydrate interactive client components with prefetched data.
@@ -426,7 +426,7 @@ The browser must not receive Turso database credentials.
 
 When the local replica is disabled, the desktop application should:
 
-* Authenticate through Clerk.
+* Authenticate through Better Auth on the shared backend.
 * Send authenticated requests directly to the shared backend API.
 * Cache transient server data through TanStack Query.
 * Store only limited non-sensitive preferences locally.
@@ -567,23 +567,22 @@ so navigation behavior remains consistent with the web build.
 
 ## Authentication
 
-Use **Clerk** for shared account authentication.
+Use **Better Auth** for shared account authentication, hosted by the shared
+backend at `/api/auth/*`.
 
 ### Web
 
-Use `@clerk/nextjs` for:
+Use the Better Auth client (`better-auth/react`) for:
 
 * Sign-up
 * Sign-in
-* OAuth
 * Session handling
-* Protected routes
-* Server-side authentication
 * Retrieving tokens for backend API calls
 
-Clerk provides App Router support for client and server authentication in
-Next.js. The Tauri application must authenticate against the same Clerk account and send
-a valid Clerk token to the backend API.
+The backend accepts the session either as a cookie (Expo client) or as
+`Authorization: Bearer <session token>` (the `bearer` plugin). The web and
+Tauri builds are both client-rendered, so they hold the bearer token in
+localStorage; the mobile app keeps the session cookie in SecureStore.
 
 The final desktop authentication flow must be validated during a proof of
 concept, including:
@@ -879,7 +878,7 @@ installations. itHub Actions to run:
 
 Use separate runners for Windows, macOS, and Linux desktop builds.
 
-Signing certificates, Clerk keys, Turso credentials, object-storage
+Signing certificates, Better Auth secrets, Turso credentials, object-storage
 credentials, and updater private keys must be stored as protected CI secrets.
 
 ## Performance Targets

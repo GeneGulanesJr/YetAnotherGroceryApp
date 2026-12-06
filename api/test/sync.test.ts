@@ -422,6 +422,51 @@ describe("sync API", () => {
     expect(name).toBe("A Again");
   });
 
+  it("round-trips the purchase package snapshot added for product-change detection", async () => {
+    const db = createTestDb();
+    const app = await buildTestApp(db);
+    const mutation = makeMutation({
+      recordId: "pur-1",
+      tableName: "purchases",
+      payload: {
+        id: "pur-1",
+        productId: "prod-1",
+        tripId: null,
+        storeId: null,
+        receiptId: null,
+        receiptLineId: null,
+        currency: "PHP",
+        quantity: 2,
+        barcode: "4801234567890",
+        packageQuantity: 1,
+        packageSize: "500",
+        unit: "g",
+        shelfPriceMinor: 9_000,
+        unitPriceMinor: null,
+        expectedUnitPriceMinor: null,
+        receiptUnitPriceMinor: null,
+        receiptLineTotalMinor: null,
+        discountMinor: null,
+        finalPaidAmountMinor: null,
+        taxAmountMinor: null,
+        priceDiscrepancyMinor: null,
+        purchasedAt: 1_700_000_000_000,
+      },
+    });
+
+    const { status } = await push(app, [mutation]);
+    expect(status).toBe(200);
+
+    const pulled = await pullEverything(app, DEVICE_B);
+    expect(pulled[0]?.fields).toMatchObject({
+      id: "pur-1",
+      packageQuantity: 1,
+      packageSize: "500",
+      unit: "g",
+    });
+    await app.close();
+  });
+
   it("starts with an empty pull page on a fresh database", async () => {
     const app = await buildTestApp(createTestDb());
     const page = await pull(app);

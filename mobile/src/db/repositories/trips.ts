@@ -1,11 +1,14 @@
-import { and, count, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
 import {
+  categories,
   imageCutouts,
   products,
   purchases,
+  receipts,
   stores,
   trips,
   type Purchase,
+  type Receipt,
   type Store,
   type Trip,
 } from "../schema";
@@ -80,6 +83,22 @@ export function setTripBudget(db: Db, tripId: string, budgetMinor: number | null
   return trackUpdate(db, trips, tripId, { budgetMinor });
 }
 
+/**
+ * Sets or clears (null) the optional trip notes. Unlike the budget this works
+ * on finished trips too — the spec puts notes on the past-trip detail.
+ */
+export function setTripNotes(
+  db: Db,
+  tripId: string,
+  notes: string | null,
+): Trip | undefined {
+  if (getTrip(db, tripId) === undefined) {
+    return undefined;
+  }
+  const trimmed = notes?.trim() ?? "";
+  return trackUpdate(db, trips, tripId, { notes: trimmed === "" ? null : trimmed });
+}
+
 export function getTrip(db: Db, id: string): Trip | undefined {
   return db
     .select()
@@ -122,11 +141,20 @@ export function addProductToTrip(db: Db, input: AddToTripInput): AddToTripResult
       .get();
 
     if (existing !== undefined) {
+      // The package snapshot stays as recorded on the first scan of this line.
       const updated = trackUpdate(tx, purchases, existing.id, {
         quantity: existing.quantity + (input.quantity ?? 1),
       });
       return { purchase: updated!, duplicate: true };
     }
+
+    // Snapshot the package details so a later product edit is detectable
+    // (spec: package-size confirmation / detect possible product changes).
+    const product = tx
+      .select()
+      .from(products)
+      .where(eq(products.id, input.productId))
+      .get();
 
     const purchase = trackInsert(tx, purchases, {
       productId: input.productId,
@@ -137,6 +165,9 @@ export function addProductToTrip(db: Db, input: AddToTripInput): AddToTripResult
       currency: input.currency,
       quantity: input.quantity ?? 1,
       barcode: input.barcode ?? null,
+      packageQuantity: product?.packageQuantity ?? null,
+      packageSize: product?.packageSize ?? null,
+      unit: product?.unit ?? null,
       shelfPriceMinor: input.shelfPriceMinor,
       unitPriceMinor: null,
       expectedUnitPriceMinor: input.expectedUnitPriceMinor ?? null,
@@ -178,6 +209,7 @@ export interface TripPurchaseLine
     | "barcode"
     | "shelfPriceMinor"
     | "expectedUnitPriceMinor"
+    | "priceDiscrepancyMinor"
   > {
   productName: string;
   productBrand: string | null;
@@ -232,6 +264,7 @@ export function getTripPurchases(db: Db, tripId: string): TripPurchaseLine[] {
       barcode: row.purchase.barcode,
       shelfPriceMinor: row.purchase.shelfPriceMinor,
       expectedUnitPriceMinor: row.purchase.expectedUnitPriceMinor,
+      priceDiscrepancyMinor: row.purchase.priceDiscrepancyMinor,
       productName: row.productName,
       productBrand: row.productBrand ?? null,
       unit: row.unit ?? null,
@@ -320,4 +353,184 @@ export function getTripStore(db: Db, trip: Trip): Store | undefined {
     .from(stores)
     .where(and(eq(stores.id, trip.storeId), isNull(stores.deletedAt)))
     .get();
+}
+
+export interface TripCategorySpend {
+  categoryId: string | null;
+  categoryName: string | null;
+  totalMinor: number;
+  lineCount: number;
+  quantity: number;
+}
+
+export interface TripMostExpensiveItem {
+  purchaseId: string;
+  productId: string;
+  productName: string;
+  quantity: number;
+  unitPriceMinor: number;
+  lineTotalMinor: number;
+}
+
+export interface TripSummary {
+  trip: Trip;
+  store: Store | null;
+  currency: string | null;
+  /** Distinct purchase lines on the trip. */
+  lineCount: number;
+  totalQuantity: number;
+  totalMinor: number;
+  /** Shelf price minus receipt price where the receipt charged less. */
+  priceSavingsMinor: number;
+  /** Discount lines printed on the trip's receipts. */
+  discountMinor: number;
+  totalSavingsMinor: number;
+  /** Shelf price minus receipt price where the receipt charged more. */
+  overchargeMinor: number;
+  pricingDiscrepancyCount: number;
+  mostExpensiveItem: TripMostExpensiveItem | null;
+  spendingByCategory: TripCategorySpend[];
+}
+
+/**
+ * The post-checkout summary the spec asks for: total spent, item count, total
+ * savings, pricing discrepancies, most expensive item and spending by
+ * category. Purchases are never aggregated across currencies — when the trip
+ * carries a currency only its own purchases are counted.
+ */
+export function getTripSummary(db: Db, tripId: string): TripSummary | null {
+  const trip = getTrip(db, tripId);
+  if (trip === undefined) {
+    return null;
+  }
+
+  const conditions = [eq(purchases.tripId, tripId), isNull(purchases.deletedAt)];
+  if (trip.currency !== null) {
+    conditions.push(eq(purchases.currency, trip.currency));
+  }
+  const lines = db
+    .select({
+      purchase: purchases,
+      productName: products.name,
+      categoryId: categories.id,
+      categoryName: categories.name,
+    })
+    .from(purchases)
+    .innerJoin(products, eq(products.id, purchases.productId))
+    .leftJoin(categories, eq(categories.id, products.categoryId))
+    .where(and(...conditions))
+    .orderBy(asc(purchases.createdAt), asc(purchases.id))
+    .all();
+
+  let totalMinor = 0;
+  let totalQuantity = 0;
+  let priceSavingsMinor = 0;
+  let overchargeMinor = 0;
+  let pricingDiscrepancyCount = 0;
+  let mostExpensiveItem: TripMostExpensiveItem | null = null;
+  const byCategory = new Map<string, TripCategorySpend>();
+
+  for (const row of lines) {
+    const purchase = row.purchase;
+    const lineTotalMinor = purchase.shelfPriceMinor * purchase.quantity;
+    totalMinor += lineTotalMinor;
+    totalQuantity += purchase.quantity;
+
+    if (purchase.priceDiscrepancyMinor !== null && purchase.priceDiscrepancyMinor !== 0) {
+      pricingDiscrepancyCount += 1;
+      const delta = purchase.priceDiscrepancyMinor * purchase.quantity;
+      if (delta > 0) {
+        overchargeMinor += delta;
+      } else {
+        priceSavingsMinor += -delta;
+      }
+    }
+
+    if (mostExpensiveItem === null || lineTotalMinor > mostExpensiveItem.lineTotalMinor) {
+      mostExpensiveItem = {
+        purchaseId: purchase.id,
+        productId: purchase.productId,
+        productName: row.productName,
+        quantity: purchase.quantity,
+        unitPriceMinor: purchase.shelfPriceMinor,
+        lineTotalMinor,
+      };
+    }
+
+    const key = row.categoryId ?? "";
+    const bucket = byCategory.get(key);
+    if (bucket === undefined) {
+      byCategory.set(key, {
+        categoryId: row.categoryId ?? null,
+        categoryName: row.categoryName ?? null,
+        totalMinor: lineTotalMinor,
+        lineCount: 1,
+        quantity: purchase.quantity,
+      });
+    } else {
+      bucket.totalMinor += lineTotalMinor;
+      bucket.lineCount += 1;
+      bucket.quantity += purchase.quantity;
+    }
+  }
+
+  const discountMinor = db
+    .select({
+      total: sql<number>`coalesce(sum(coalesce(${receipts.discountMinor}, 0)), 0)`,
+    })
+    .from(receipts)
+    .where(and(eq(receipts.tripId, tripId), isNull(receipts.deletedAt)))
+    .get()?.total;
+
+  return {
+    trip,
+    store: getTripStore(db, trip) ?? null,
+    currency: trip.currency,
+    lineCount: lines.length,
+    totalQuantity,
+    totalMinor,
+    priceSavingsMinor,
+    discountMinor: Number(discountMinor ?? 0),
+    totalSavingsMinor: priceSavingsMinor + Number(discountMinor ?? 0),
+    overchargeMinor,
+    pricingDiscrepancyCount,
+    mostExpensiveItem,
+    spendingByCategory: [...byCategory.values()].sort(
+      (a, b) =>
+        b.totalMinor - a.totalMinor ||
+        (a.categoryId ?? "").localeCompare(b.categoryId ?? ""),
+    ),
+  };
+}
+
+export interface TripDetail {
+  trip: Trip;
+  store: Store | null;
+  /** Purchased items, in the order they were scanned. */
+  lines: TripPurchaseLine[];
+  receipts: Receipt[];
+  totalMinor: number;
+  notes: string | null;
+}
+
+/** Past-trip detail: store, purchased items, receipts and optional notes. */
+export function getTripDetail(db: Db, tripId: string): TripDetail | null {
+  const trip = getTrip(db, tripId);
+  if (trip === undefined) {
+    return null;
+  }
+  const lines = getTripPurchases(db, tripId);
+  return {
+    trip,
+    store: getTripStore(db, trip) ?? null,
+    lines,
+    receipts: db
+      .select()
+      .from(receipts)
+      .where(and(eq(receipts.tripId, tripId), isNull(receipts.deletedAt)))
+      .orderBy(desc(receipts.capturedAt))
+      .all(),
+    totalMinor: tripTotalMinor(lines),
+    notes: trip.notes,
+  };
 }

@@ -1,5 +1,5 @@
-import Constants from "expo-constants";
-
+import { authClient } from "../auth/client";
+import { getApiBaseUrl } from "../config";
 import type { SyncTransport } from "./engine";
 import type {
   PullDeltaResponse,
@@ -9,38 +9,32 @@ import type {
 
 /**
  * HTTP transport for the sync protocol. The backend base URL comes from
- * app.json `extra.apiBaseUrl` (EAS env overrides possible later); while it
- * is unset the app stays fully offline-first and sync reports
- * "unconfigured" instead of failing.
+ * app.json `extra.apiBaseUrl`; while it is unset the app stays fully
+ * offline-first and sync reports "unconfigured" instead of failing.
+ *
+ * Requests carry the Better Auth session cookie that the Expo client keeps in
+ * SecureStore, read per request so a refreshed session and background tasks
+ * both work without React.
  */
-
-export function getApiBaseUrl(): string | null {
-  const url = (Constants.expoConfig?.extra as { apiBaseUrl?: string | null } | undefined)
-    ?.apiBaseUrl;
-  return typeof url === "string" && url !== "" ? url.replace(/\/$/, "") : null;
-}
-
-/** Bearer token once Clerk auth lands; kept in sync_meta by the auth layer. */
-let authToken: string | null = null;
-export function setSyncAuthToken(token: string | null): void {
-  authToken = token;
-}
 
 export function createTransport(): SyncTransport | null {
   const baseUrl = getApiBaseUrl();
   if (baseUrl === null) {
     return null;
   }
-  const headers = (): Record<string, string> => ({
-    "Content-Type": "application/json",
-    ...(authToken === null ? {} : { Authorization: `Bearer ${authToken}` }),
-  });
+  const headers = async (): Promise<Record<string, string>> => {
+    const cookie = await authClient.getCookie();
+    return {
+      "Content-Type": "application/json",
+      ...(cookie ? { Cookie: cookie } : {}),
+    };
+  };
 
   return {
     async pushBatch(request: PushBatchRequest): Promise<PushBatchResponse> {
       const response = await fetch(`${baseUrl}/sync/push`, {
         method: "POST",
-        headers: headers(),
+        headers: await headers(),
         body: JSON.stringify(request),
       });
       if (!response.ok) {
@@ -53,7 +47,7 @@ export function createTransport(): SyncTransport | null {
       const query = cursor === null ? "" : `?cursor=${encodeURIComponent(cursor)}`;
       const response = await fetch(`${baseUrl}/sync/pull${query}`, {
         method: "GET",
-        headers: headers(),
+        headers: await headers(),
       });
       if (!response.ok) {
         throw new Error(`pull failed: HTTP ${response.status}`);

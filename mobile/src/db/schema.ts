@@ -272,6 +272,12 @@ export const purchases = sqliteTable(
     currency: text("currency").notNull(),
     quantity: integer("quantity").notNull().default(1),
     barcode: text("barcode"),
+    // Package details as recorded at the moment of the purchase, so a later
+    // change to the product row can be detected (spec: "Detect possible
+    // product changes" / package-size confirmation).
+    packageQuantity: integer("package_quantity"),
+    packageSize: text("package_size"),
+    unit: text("unit"),
     shelfPriceMinor: integer("shelf_price_minor").notNull(),
     unitPriceMinor: integer("unit_price_minor"),
     expectedUnitPriceMinor: integer("expected_unit_price_minor"),

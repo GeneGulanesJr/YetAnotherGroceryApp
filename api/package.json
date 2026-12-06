@@ -15,9 +15,10 @@
     "build": "tsc -p tsconfig.build.json"
   },
   "dependencies": {
-    "@clerk/backend": "^3.18.1",
-    "@clerk/fastify": "^3.1.79",
+    "@better-auth/drizzle-adapter": "^1.7.29",
+    "@better-auth/expo": "^1.7.29",
     "@fastify/cors": "^11.3.0",
+    "better-auth": "^1.7.29",
     "better-sqlite3": "^13.0.3",
     "drizzle-orm": "^0.45.2",
     "fastify": "^5.12.5"
