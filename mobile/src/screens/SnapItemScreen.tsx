@@ -3,12 +3,14 @@ import { Image, View } from "react-native";
 import * as Haptics from "expo-haptics";
 import { CameraView, scanFromURLAsync, useCameraPermissions } from "expo-camera";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import {
   CameraBar,
   CameraButton,
   CameraGuide,
   CameraPermission,
+  guideRect,
   Processing,
   Shutter,
   useHardwareBack,
@@ -27,6 +29,7 @@ import type { ImageRecord } from "../db/schema";
 import type { CapturedPrice, RootStackParamList } from "../navigation/types";
 import {
   isProbablyBarcode,
+  isScanInArea,
   normalizeBarcode,
   rankScannedCodes,
   SCAN_BARCODE_TYPES,
@@ -70,6 +73,9 @@ type Phase =
 
 type Scan = { type: string; data: string };
 
+const PHOTO_FRAME = { width: 288, height: 320 };
+const BARCODE_FRAME = { width: 288, height: 160 };
+
 /**
  * Default capture: one photo of the item with its tag. The barcode/QR is
  * decoded from the still (ML Kit, Android) with the last code the live
@@ -84,6 +90,8 @@ export function SnapItemScreen({ navigation }: SnapItemProps) {
   const cameraRef = useRef<CameraView>(null);
   const capturing = useRef(false);
   const cutoutSlot = useRef<CutoutSlot>({ imageId: null, cutout: null });
+  const [viewWidth, setViewWidth] = useState(0);
+  const insets = useSafeAreaInsets();
 
   useEffect(() => {
     const slot = cutoutSlot.current;
@@ -177,14 +185,22 @@ export function SnapItemScreen({ navigation }: SnapItemProps) {
 
   if (phase.step === "camera" || phase.step === "scanBarcode") {
     const addingBarcode = phase.step === "scanBarcode";
+    const frame = addingBarcode ? BARCODE_FRAME : PHOTO_FRAME;
+    const area = viewWidth > 0 ? guideRect(frame, insets.top, viewWidth) : null;
     return (
-      <View className="flex-1 bg-cam-paper">
+      <View
+        className="flex-1 bg-cam-paper"
+        onLayout={(event) => setViewWidth(event.nativeEvent.layout.width)}
+      >
         <CameraView
           ref={cameraRef}
           style={{ flex: 1 }}
           enableTorch={torchOn}
           barcodeScannerSettings={{ barcodeTypes: [...SCAN_BARCODE_TYPES] }}
           onBarcodeScanned={(scan) => {
+            if (!isScanInArea(scan, area)) {
+              return;
+            }
             if (phase.step !== "scanBarcode") {
               onLiveScan(scan);
               return;
@@ -204,7 +220,7 @@ export function SnapItemScreen({ navigation }: SnapItemProps) {
                 ? "Barcode found. Keep the price tag in view and take the photo"
                 : "Fit the barcode and the price tag in one photo"
           }
-          frameClassName={addingBarcode ? "h-40 w-72" : "h-80 w-72"}
+          frame={frame}
         />
         <CameraBar>
           <CameraButton

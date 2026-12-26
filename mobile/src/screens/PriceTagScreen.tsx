@@ -90,7 +90,7 @@ export function PriceTagScreen({ navigation, route }: PriceTagProps) {
     return (
       <View className="flex-1 bg-cam-paper">
         <CameraView ref={cameraRef} style={{ flex: 1 }} zoom={0} enableTorch={torchOn} />
-        <CameraGuide text="Frame the price tag, then capture" frameClassName="h-28 w-72" />
+        <CameraGuide text="Frame the price tag, then capture" frame={{ width: 288, height: 112 }} />
         <CameraBar>
           <CameraButton icon="close" label="Close" onPress={() => navigation.goBack()} />
           <Shutter label="Take photo of price tag" onPress={() => void capture()} />

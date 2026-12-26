@@ -10,13 +10,22 @@ import {
   CameraButton,
   CameraGuide,
   CameraPermission,
+  guideRect,
   useHardwareBack,
 } from "../components/camera";
 import { AppTextInput, PrimaryButton, Text } from "../components/ui";
-import { isProbablyBarcode, rankScannedCodes, SCAN_BARCODE_TYPES } from "../utils/barcode";
+import {
+  isProbablyBarcode,
+  isScanInArea,
+  rankScannedCodes,
+  SCAN_BARCODE_TYPES,
+  type ScanGeometry,
+} from "../utils/barcode";
 import type { RootStackParamList } from "../navigation/types";
 
 type ScannerProps = NativeStackScreenProps<RootStackParamList, "Scanner">;
+
+const FRAME = { width: 288, height: 192 };
 
 /**
  * Live barcode scanner (fallback to Snap item). Locks after the first
@@ -29,8 +38,10 @@ export function ScannerScreen({ navigation }: ScannerProps) {
   const [manualEntry, setManualEntry] = useState(false);
   const [manualValue, setManualValue] = useState("");
   const [manualError, setManualError] = useState<string | null>(null);
+  const [viewWidth, setViewWidth] = useState(0);
   const lockRef = useRef(false);
   const insets = useSafeAreaInsets();
+  const area = viewWidth > 0 ? guideRect(FRAME, insets.top, viewWidth) : null;
 
   useHardwareBack(manualEntry, () => setManualEntry(false));
 
@@ -48,9 +59,9 @@ export function ScannerScreen({ navigation }: ScannerProps) {
     );
   }
 
-  const handleScan = (scan: { type: string; data: string }) => {
+  const handleScan = (scan: { type: string; data: string } & ScanGeometry) => {
     const [code] = rankScannedCodes([scan]);
-    if (lockRef.current || code === undefined) {
+    if (lockRef.current || code === undefined || !isScanInArea(scan, area)) {
       return;
     }
     lockRef.current = true;
@@ -69,14 +80,17 @@ export function ScannerScreen({ navigation }: ScannerProps) {
   };
 
   return (
-    <View className="flex-1 bg-cam-paper">
+    <View
+      className="flex-1 bg-cam-paper"
+      onLayout={(event) => setViewWidth(event.nativeEvent.layout.width)}
+    >
       <CameraView
         style={{ flex: 1 }}
         onBarcodeScanned={handleScan}
         barcodeScannerSettings={{ barcodeTypes: [...SCAN_BARCODE_TYPES] }}
         enableTorch={torchOn}
       />
-      <CameraGuide text="Point at a product barcode or QR code" frameClassName="h-48 w-72" />
+      <CameraGuide text="Point at a product barcode or QR code inside the frame" frame={FRAME} />
 
       {manualEntry ? (
         <KeyboardAvoidingView
