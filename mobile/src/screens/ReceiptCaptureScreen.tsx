@@ -203,7 +203,7 @@ export function ReceiptCaptureScreen({ navigation }: ReceiptProps) {
     return (
       <View className="flex-1 bg-cam-paper">
         <CameraView ref={cameraRef} style={{ flex: 1 }} />
-        <CameraGuide text="Fill the frame with the receipt" frameClassName="h-96 w-72" />
+        <CameraGuide text="Fill the frame with the receipt" frame={{ width: 288, height: 384 }} />
         <CameraBar>
           <CameraButton icon="close" label="Close" onPress={() => navigation.goBack()} />
           <Shutter label="Take photo of receipt" onPress={() => void capture()} />

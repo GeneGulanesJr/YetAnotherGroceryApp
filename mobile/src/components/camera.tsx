@@ -95,23 +95,42 @@ export function CameraBar({ children }: { children: ReactNode }) {
   );
 }
 
+export interface Size {
+  width: number;
+  height: number;
+}
+
+/** Distance from the status bar to the guide frame's top edge (dp). */
+const GUIDE_TOP = 48;
+
+/**
+ * The guide frame's rect in screen/camera-view coordinates, so scans can be
+ * accepted only inside the frame the user is aiming with.
+ */
+export function guideRect(
+  frame: Size,
+  insetTop: number,
+  viewWidth: number,
+): { x: number; y: number; width: number; height: number } {
+  return {
+    x: (viewWidth - frame.width) / 2,
+    y: insetTop + GUIDE_TOP,
+    width: frame.width,
+    height: frame.height,
+  };
+}
+
 /** Framing guide plus one instruction line, below the status bar. */
-export function CameraGuide({
-  text,
-  frameClassName,
-}: {
-  text: string;
-  frameClassName: string;
-}) {
+export function CameraGuide({ text, frame }: { text: string; frame: Size }) {
   const insets = useSafeAreaInsets();
   return (
     <View
       pointerEvents="none"
-      style={{ top: insets.top + 48 }}
+      style={{ top: insets.top + GUIDE_TOP }}
       className="absolute inset-x-0 items-center"
     >
       <StatusBar style="light" />
-      <View className={`rounded-lg border-2 border-cam-ink/80 ${frameClassName}`} />
+      <View style={frame} className="rounded-lg border-2 border-cam-ink/80" />
       <View className="mt-4 rounded-lg bg-cam-paper/70 px-3 py-1.5">
         <Text tone="camera" className="text-center">
           {text}

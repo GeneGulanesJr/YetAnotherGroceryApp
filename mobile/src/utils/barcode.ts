@@ -151,6 +151,62 @@ export interface ScannedCode {
   format: ScannedFormat;
 }
 
+export interface ScanRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** The geometry expo-camera reports alongside a scan, in camera-view coords. */
+export interface ScanGeometry {
+  bounds?: {
+    origin: { x: number; y: number };
+    size: { width: number; height: number };
+  };
+  cornerPoints?: readonly { x: number; y: number }[];
+}
+
+function scanCenter(scan: ScanGeometry): { x: number; y: number } | null {
+  const { bounds, cornerPoints } = scan;
+  if (bounds !== undefined) {
+    return {
+      x: bounds.origin.x + bounds.size.width / 2,
+      y: bounds.origin.y + bounds.size.height / 2,
+    };
+  }
+  if (cornerPoints !== undefined && cornerPoints.length > 0) {
+    const xs = cornerPoints.map((p) => p.x);
+    const ys = cornerPoints.map((p) => p.y);
+    return {
+      x: (Math.min(...xs) + Math.max(...xs)) / 2,
+      y: (Math.min(...ys) + Math.max(...ys)) / 2,
+    };
+  }
+  return null;
+}
+
+/**
+ * True when the scan sits inside the guide frame, so barcodes elsewhere in the
+ * preview are ignored. A scan with no geometry, or an unmeasured frame, is
+ * accepted: better to scan the wrong code than to stop scanning entirely.
+ */
+export function isScanInArea(scan: ScanGeometry, area: ScanRect | null): boolean {
+  if (area === null) {
+    return true;
+  }
+  const center = scanCenter(scan);
+  if (center === null) {
+    return true;
+  }
+  return (
+    center.x >= area.x &&
+    center.x <= area.x + area.width &&
+    center.y >= area.y &&
+    center.y <= area.y + area.height
+  );
+}
+
 /**
  * Orders the codes found in one photo: check-digit-valid EAN/UPC first (the
  * product's own code), then QR and other payloads; duplicates dropped.

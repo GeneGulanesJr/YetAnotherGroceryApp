@@ -1,6 +1,7 @@
 import {
   barcodeLookupKeys,
   expandUpcE,
+  isScanInArea,
   isValidCheckDigit,
   isValidEan13,
   isValidUpcA,
@@ -93,5 +94,37 @@ describe("ranking codes found in one photo", () => {
       { type: "upc_a", data: "036000291452" },
     ]);
     expect(ranked.map((c) => c.data)).toEqual(["036000291452", "5901234123458"]);
+  });
+});
+
+describe("scan area", () => {
+  const area = { x: 44, y: 140, width: 288, height: 192 };
+  const bounds = (x: number, y: number) => ({
+    origin: { x, y },
+    size: { width: 120, height: 80 },
+  });
+
+  it("accepts a barcode centered inside the frame and rejects one outside it", () => {
+    expect(isScanInArea({ bounds: bounds(120, 180) }, area)).toBe(true);
+    expect(isScanInArea({ bounds: bounds(120, 600) }, area)).toBe(false);
+    expect(isScanInArea({ bounds: bounds(400, 180) }, area)).toBe(false);
+  });
+
+  it("uses corner points when bounds are missing", () => {
+    const scan = {
+      cornerPoints: [
+        { x: 100, y: 200 },
+        { x: 180, y: 200 },
+        { x: 180, y: 260 },
+        { x: 100, y: 260 },
+      ],
+    };
+    expect(isScanInArea(scan, area)).toBe(true);
+    expect(isScanInArea({ cornerPoints: [{ x: 5, y: 5 }, { x: 15, y: 15 }] }, area)).toBe(false);
+  });
+
+  it("accepts when the platform reports no geometry or the frame is unmeasured", () => {
+    expect(isScanInArea({}, area)).toBe(true);
+    expect(isScanInArea({ bounds: bounds(0, 600) }, null)).toBe(true);
   });
 });
