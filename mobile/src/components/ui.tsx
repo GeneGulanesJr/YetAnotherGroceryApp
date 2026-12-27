@@ -1,6 +1,7 @@
 import type { ComponentProps, ReactNode } from "react";
 import {
   ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Modal,
   Pressable,
@@ -244,12 +245,15 @@ export function EmptyState({
 /** Tappable list row: icon, title, optional detail, chevron. Rows are separated by a hairline. */
 export function ListRow({
   icon,
+  imageUri,
   title,
   detail,
   onPress,
   last = false,
 }: {
   icon?: IconName;
+  /** Shown instead of the icon when the row has a picture of its own. */
+  imageUri?: string;
   title: string;
   detail?: string;
   onPress: () => void;
@@ -263,7 +267,11 @@ export function ListRow({
       android_ripple={{ color: t.line }}
       className={`min-h-14 flex-row items-center gap-3 py-3 ${last ? "" : "border-b-2 border-line"}`}
     >
-      {icon !== undefined ? <Ionicons name={icon} size={22} color={t.ink2} /> : null}
+      {imageUri !== undefined ? (
+        <Image source={{ uri: imageUri }} className="h-10 w-10 rounded-xl border-2 border-outline" />
+      ) : icon !== undefined ? (
+        <Ionicons name={icon} size={22} color={t.ink2} />
+      ) : null}
       <View className="flex-1">
         <Text className="font-semibold">{title}</Text>
         {detail !== undefined ? (
