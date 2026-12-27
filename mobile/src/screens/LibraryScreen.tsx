@@ -16,7 +16,7 @@ import {
   Text,
 } from "../components/ui";
 import { getDatabase } from "../db/database";
-import { ingestImage, pickProductPhoto } from "../capture/images";
+import { ingestImage, pickProductPhoto, discardImage } from "../capture/images";
 import { listCategories } from "../db/repositories/categories";
 import {
   archiveProduct,
@@ -225,14 +225,21 @@ function ProductDetailModal({
   const [photoUri, setPhotoUri] = useState(
     product.photoImageId === null ? null : (getImageRecord(getDatabase(), product.photoImageId)?.localUri ?? null),
   );
+  const [photoId, setPhotoId] = useState(product.photoImageId);
   const [photoBusy, setPhotoBusy] = useState(false);
   const replacePhoto = async () => {
     setPhotoBusy(true);
     try {
       const picked = await pickProductPhoto();
       if (picked !== null) {
-        const { record } = await ingestImage(getDatabase(), picked);
-        updateProduct(getDatabase(), product.id, { photoImageId: record.id });
+        const db = getDatabase();
+        const { record } = await ingestImage(db, picked);
+        updateProduct(db, product.id, { photoImageId: record.id });
+        // Nothing references the old photo any more: drop its row and files.
+        if (photoId !== null) {
+          discardImage(db, photoId);
+        }
+        setPhotoId(record.id);
         setPhotoUri(record.localUri ?? picked);
       }
     } finally {

@@ -97,7 +97,8 @@
           }
         }
       ],
-      "expo-web-browser"
+      "expo-web-browser",
+      "expo-sharing"
     ],
     "icon": "./assets/icon.png",
     "backgroundColor": "#CFEAE5"

@@ -8,6 +8,7 @@ import { authConfigured } from "../auth/config";
 import { ScreenContainer } from "../components/ScreenContainer";
 import { Card, Chip, ListRow, PrimaryButton, Text } from "../components/ui";
 import { getDatabase } from "../db/database";
+import { exportBackup } from "../db/backup-file";
 import {
   getDefaultCurrency,
   getPendingMutationCount,
@@ -34,6 +35,19 @@ export function SettingsScreen() {
   const navigation = useNavigation<SettingsNavigation>();
   const [currency, setCurrency] = useState(() => getDefaultCurrency(getDatabase()));
   const [pending, setPending] = useState(() => getPendingMutationCount(getDatabase()));
+  const [exporting, setExporting] = useState(false);
+  const runExport = async () => {
+    setExporting(true);
+    try {
+      const result = await exportBackup(getDatabase());
+      const total = Object.values(result.tables).reduce((sum, count) => sum + count, 0);
+      Alert.alert("Backup ready", `${result.filename} — ${total} records.`);
+    } catch (cause) {
+      Alert.alert("Backup failed", cause instanceof Error ? cause.message : "Could not write the backup.");
+    } finally {
+      setExporting(false);
+    }
+  };
   const syncStatus = useAppStore((state) => state.syncStatus);
   const lastSyncedAt = useAppStore((state) => state.lastSyncedAt);
   const configured = syncConfigured();
@@ -96,6 +110,17 @@ export function SettingsScreen() {
             last
           />
         </View>
+
+        <Text variant="label" tone="secondary" className="mb-2 mt-8">
+          Backup
+        </Text>
+        <ListRow
+          icon="download-outline"
+          title={exporting ? "Preparing backup…" : "Export a backup"}
+          detail="Save everything on this phone as a JSON file"
+          onPress={() => void runExport()}
+          last
+        />
 
         {authConfigured ? (
           <>

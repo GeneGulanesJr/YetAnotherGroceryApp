@@ -18,6 +18,7 @@ import {
   tripTotalMinor,
 } from "../repositories/trips";
 import { getPendingMutationCount } from "../repositories/meta";
+import { listPantry } from "../repositories/pantry";
 import { createTestDb } from "../test-helpers";
 import type { Db } from "../types";
 
@@ -136,6 +137,37 @@ describe("shopping trips", () => {
     expect(reopenTrip(db, trip.id)?.status).toBe("active");
     expect(getActiveTrip(db)?.id).toBe(trip.id);
     expect(reopenTrip(db, trip.id)).toBeUndefined();
+  });
+
+  it("folds a restored line into a live line for the same product instead of duplicating it", () => {
+    const trip = startTrip(db, { currency: "PHP" });
+    const eggs = createProduct(db, { name: "Eggs" });
+    const first = addProductToTrip(db, {
+      tripId: trip.id,
+      productId: eggs.id,
+      currency: "PHP",
+      shelfPriceMinor: 8_000,
+      quantity: 1,
+    });
+    removePurchase(db, first.purchase.id);
+
+    // Re-add the product before the undo lands: one live line, quantity 1.
+    const readded = addProductToTrip(db, {
+      tripId: trip.id,
+      productId: eggs.id,
+      currency: "PHP",
+      shelfPriceMinor: 8_500,
+      quantity: 1,
+    });
+    expect(readded.duplicate).toBe(false);
+
+    const restored = restorePurchase(db, first.purchase.id);
+    // Merged into the existing row rather than adding a second Eggs line.
+    expect(restored?.id).toBe(readded.purchase.id);
+    expect(restored?.quantity).toBe(2);
+    expect(getTripPurchases(db, trip.id)).toHaveLength(1);
+    // Pantry follows the merged line: one lot holding both units.
+    expect(listPantry(db).find((line) => line.productId === eggs.id)?.totalQuantity).toBe(2);
   });
 
   it("completes a trip once and reports it in history with totals", () => {
