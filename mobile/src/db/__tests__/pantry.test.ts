@@ -1,15 +1,16 @@
 import { and, eq, isNull } from "drizzle-orm";
 
-import { pantryItems } from "../schema";
+import { pantryItems, purchases } from "../schema";
 import {
   addPantryLot,
   consumePantryProduct,
+  dueForRestock,
   listPantry,
   pantryLotsFefo,
   setPantryLotExpiry,
 } from "../repositories/pantry";
 import { createProduct, updateProduct } from "../repositories/products";
-import { addProductToTrip, removePurchase, restorePurchase, startTrip } from "../repositories/trips";
+import { addProductToTrip, completeTrip, removePurchase, restorePurchase, startTrip } from "../repositories/trips";
 import { createTestDb } from "../test-helpers";
 import type { Db } from "../types";
 
@@ -193,6 +194,38 @@ describe("pantry", () => {
     const restored = restorePurchase(db, purchase.id);
     expect(restored?.quantity).toBe(2);
     expect(listPantry(db)[0].totalQuantity).toBe(2);
+  });
+
+  it("suggests a restock once the usual buying cadence has passed with nothing left", () => {
+    const milk = createProduct(db, { name: "Milk 1L" });
+    const firstTrip = startTrip(db, { currency: "PHP" });
+    const firstPurchase = addToTrip(milk.id, 1).purchase;
+    completeTrip(db, firstTrip.id);
+    startTrip(db, { currency: "PHP" });
+    const secondPurchase = addToTrip(milk.id, 1).purchase;
+
+    // Bought 60 and 45 days ago: a 15-day rhythm last seen 45 days ago.
+    db.update(purchases)
+      .set({ purchasedAt: new Date(Date.now() - 60 * DAY_MS) })
+      .where(eq(purchases.id, firstPurchase.id))
+      .run();
+    db.update(purchases)
+      .set({ purchasedAt: new Date(Date.now() - 45 * DAY_MS) })
+      .where(eq(purchases.id, secondPurchase.id))
+      .run();
+
+    // Still in the pantry, so nothing to buy yet.
+    expect(dueForRestock(db)).toEqual([]);
+
+    consumePantryProduct(db, milk.id, 2);
+    const suggestions = dueForRestock(db);
+    expect(suggestions).toHaveLength(1);
+    expect(suggestions[0]).toMatchObject({
+      productId: milk.id,
+      productName: "Milk 1L",
+      cadenceDays: 15,
+      overdue: true,
+    });
   });
 
   it("returns zero consumed when nothing is left", () => {
