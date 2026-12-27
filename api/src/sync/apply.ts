@@ -54,6 +54,8 @@ export function applyPushBatch(
   db: ApiDb,
   headerDeviceId: string,
   mutations: unknown,
+  /** Owning household from the session; null in dev/no-auth mode (unscoped). */
+  scope: string | null = null,
 ): { results: PushMutationResult[]; cursor: string | null } {
   if (!Array.isArray(mutations)) {
     throw new BatchValidationError("mutations must be an array");
@@ -76,7 +78,7 @@ export function applyPushBatch(
       continue; // duplicate id within one batch: first occurrence already applied
     }
     seen.add(mutation.id);
-    results.push(applyOrReplay(db, headerDeviceId, mutation));
+    results.push(applyOrReplay(db, headerDeviceId, mutation, scope));
   }
 
   return { results, cursor: headCursor(db) };
@@ -130,7 +132,12 @@ function isStringArray(value: unknown): value is string[] {
 }
 
 /** Replays the ledgered result when the mutation was already processed. */
-function applyOrReplay(db: ApiDb, headerDeviceId: string, mutation: SyncMutationDto): PushMutationResult {
+function applyOrReplay(
+  db: ApiDb,
+  headerDeviceId: string,
+  mutation: SyncMutationDto,
+  scope: string | null,
+): PushMutationResult {
   const ledgered = db.sqlite
     .prepare(
       `SELECT mutation_id, accepted, revision, updated_at, error
@@ -152,7 +159,7 @@ function applyOrReplay(db: ApiDb, headerDeviceId: string, mutation: SyncMutation
     // better-sqlite3 native transaction: the drizzle handle below runs on the
     // same connection, so every statement here is inside BEGIN...COMMIT.
     const runInTransaction = db.sqlite.transaction(() => {
-      const result = applyMutation(db, mutation, headerDeviceId, appliedAt);
+      const result = applyMutation(db, mutation, headerDeviceId, appliedAt, scope);
       recordLedger(db, mutation, result, appliedAt);
       return result;
     });
@@ -177,6 +184,7 @@ function applyMutation(
   mutation: SyncMutationDto,
   headerDeviceId: string,
   appliedAt: number,
+  scope: string | null,
 ): PushMutationResult {
   const spec = SYNC_TABLES[mutation.tableName];
   if (spec === undefined) {
@@ -191,14 +199,24 @@ function applyMutation(
 
   const existing = loadRecord(db, spec, mutation.recordId);
 
+  // Scope check: a device may only touch rows its household owns. Rows with a
+  // null household (written before scoping was on) are claimable by the first
+  // household that touches them.
+  if (scope !== null && existing !== undefined) {
+    const owner = existing["householdId"];
+    if (typeof owner === "string" && owner !== scope) {
+      return rejected(mutation.id, "record belongs to another household");
+    }
+  }
+
   if (mutation.operation === "insert") {
-    return applyInsert(db, spec, mutation, existing, appliedAt);
+    return applyInsert(db, spec, mutation, existing, appliedAt, scope);
   }
   if (existing === undefined) {
     return rejected(mutation.id, "record not found");
   }
   if (mutation.operation === "update") {
-    return applyUpdate(db, spec, mutation, existing, appliedAt);
+    return applyUpdate(db, spec, mutation, existing, appliedAt, scope);
   }
   return applyDelete(db, spec, mutation, existing, appliedAt);
 }
@@ -213,6 +231,7 @@ function applyInsert(
   mutation: SyncMutationDto,
   existing: Record<string, unknown> | undefined,
   appliedAt: number,
+  scope: string | null,
 ): PushMutationResult {
   if (existing !== undefined) {
     return rejected(mutation.id, "record already exists");
@@ -244,6 +263,7 @@ function applyInsert(
     syncStatus: "synced",
     fieldVersionsJson: JSON.stringify(initialFieldVersions(spec, appliedAt)),
     serverSeq: nextServerSeq(db),
+    householdId: scope,
   };
 
   db.drizzle.insert(spec.table).values(row as never).run();
@@ -256,6 +276,7 @@ function applyUpdate(
   mutation: SyncMutationDto,
   existing: Record<string, unknown>,
   appliedAt: number,
+  scope: string | null,
 ): PushMutationResult {
   if (existing["deletedAt"] !== null && existing["deletedAt"] !== undefined) {
     return rejected(mutation.id, "record is deleted (tombstone)");
@@ -289,6 +310,10 @@ function applyUpdate(
         deviceId: mutation.deviceId, // last-writer device (prior writer kept in conflicts)
         fieldVersionsJson: JSON.stringify(fieldVersions),
         serverSeq: nextServerSeq(db),
+        // First write after scoping was enabled claims a legacy unscoped row.
+        ...(scope !== null && (existing["householdId"] === null || existing["householdId"] === undefined)
+          ? { householdId: scope }
+          : {}),
       } as never,
     )
     .where(eq(spec.columns["id"], mutation.recordId))

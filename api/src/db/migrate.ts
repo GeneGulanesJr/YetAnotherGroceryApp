@@ -8,6 +8,7 @@
  * without changing the wire behavior.
  */
 import type { ApiDb } from "./client.js";
+import { SYNC_TABLE_NAMES as SYNCED_TABLE_NAMES } from "./registry.js";
 
 const STATEMENTS: readonly string[] = [
   // -- canonical synced tables (server_seq added) ---------------------------
@@ -21,6 +22,7 @@ const STATEMENTS: readonly string[] = [
     sync_status text NOT NULL,
     field_versions_json text,
     server_seq integer,
+    household_id text,
     name text NOT NULL,
     parent_id text,
     default_unit text
@@ -42,6 +44,7 @@ const STATEMENTS: readonly string[] = [
     sync_status text NOT NULL,
     field_versions_json text,
     server_seq integer,
+    household_id text,
     local_uri text,
     remote_object_key text,
     thumbnail_uri text,
@@ -70,6 +73,7 @@ const STATEMENTS: readonly string[] = [
     sync_status text NOT NULL,
     field_versions_json text,
     server_seq integer,
+    household_id text,
     name text NOT NULL,
     branch text,
     address text,
@@ -90,6 +94,7 @@ const STATEMENTS: readonly string[] = [
     sync_status text NOT NULL,
     field_versions_json text,
     server_seq integer,
+    household_id text,
     name text NOT NULL,
     brand text,
     category_id text,
@@ -121,6 +126,7 @@ const STATEMENTS: readonly string[] = [
     sync_status text NOT NULL,
     field_versions_json text,
     server_seq integer,
+    household_id text,
     product_id text NOT NULL,
     barcode text NOT NULL
   )`,
@@ -141,6 +147,7 @@ const STATEMENTS: readonly string[] = [
     sync_status text NOT NULL,
     field_versions_json text,
     server_seq integer,
+    household_id text,
     product_id text NOT NULL,
     store_id text,
     currency text NOT NULL,
@@ -175,6 +182,7 @@ const STATEMENTS: readonly string[] = [
     sync_status text NOT NULL,
     field_versions_json text,
     server_seq integer,
+    household_id text,
     store_id text,
     status text NOT NULL,
     started_at integer NOT NULL,
@@ -201,6 +209,7 @@ const STATEMENTS: readonly string[] = [
     sync_status text NOT NULL,
     field_versions_json text,
     server_seq integer,
+    household_id text,
     store_id text,
     trip_id text,
     currency text NOT NULL,
@@ -233,6 +242,7 @@ const STATEMENTS: readonly string[] = [
     sync_status text NOT NULL,
     field_versions_json text,
     server_seq integer,
+    household_id text,
     receipt_id text NOT NULL,
     product_id text,
     line_number integer NOT NULL,
@@ -264,6 +274,7 @@ const STATEMENTS: readonly string[] = [
     sync_status text NOT NULL,
     field_versions_json text,
     server_seq integer,
+    household_id text,
     product_id text NOT NULL,
     trip_id text,
     store_id text,
@@ -306,6 +317,7 @@ const STATEMENTS: readonly string[] = [
     sync_status text NOT NULL,
     field_versions_json text,
     server_seq integer,
+    household_id text,
     product_id text NOT NULL,
     purchase_id text,
     quantity integer DEFAULT 1 NOT NULL,
@@ -321,6 +333,27 @@ const STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS pantry_items_sync_status_idx ON pantry_items (sync_status)`,
   `CREATE INDEX IF NOT EXISTS pantry_items_server_seq_idx ON pantry_items (server_seq)`,
 
+  `CREATE TABLE IF NOT EXISTS price_alerts (
+    id text PRIMARY KEY NOT NULL,
+    created_at integer NOT NULL,
+    updated_at integer NOT NULL,
+    deleted_at integer,
+    device_id text NOT NULL,
+    revision integer DEFAULT 0 NOT NULL,
+    sync_status text NOT NULL,
+    field_versions_json text,
+    server_seq integer,
+    household_id text,
+    product_id text NOT NULL,
+    currency text NOT NULL,
+    target_minor integer NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS price_alerts_product_id_idx ON price_alerts (product_id)`,
+  `CREATE INDEX IF NOT EXISTS price_alerts_updated_at_idx ON price_alerts (updated_at)`,
+  `CREATE INDEX IF NOT EXISTS price_alerts_deleted_at_idx ON price_alerts (deleted_at)`,
+  `CREATE INDEX IF NOT EXISTS price_alerts_sync_status_idx ON price_alerts (sync_status)`,
+  `CREATE INDEX IF NOT EXISTS price_alerts_server_seq_idx ON price_alerts (server_seq)`,
+
   `CREATE TABLE IF NOT EXISTS shopping_lists (
     id text PRIMARY KEY NOT NULL,
     created_at integer NOT NULL,
@@ -331,6 +364,7 @@ const STATEMENTS: readonly string[] = [
     sync_status text NOT NULL,
     field_versions_json text,
     server_seq integer,
+    household_id text,
     name text NOT NULL,
     store_id text,
     currency text,
@@ -353,6 +387,7 @@ const STATEMENTS: readonly string[] = [
     sync_status text NOT NULL,
     field_versions_json text,
     server_seq integer,
+    household_id text,
     list_id text NOT NULL,
     product_id text,
     name text,
@@ -409,6 +444,44 @@ const STATEMENTS: readonly string[] = [
   )`,
   `CREATE INDEX IF NOT EXISTS sync_conflicts_record_idx ON sync_conflicts (table_name, record_id)`,
   `CREATE INDEX IF NOT EXISTS sync_conflicts_created_idx ON sync_conflicts (created_at)`,
+
+  // -- per-user scoping + family sharing (server-only) ----------------------
+  `CREATE TABLE IF NOT EXISTS households (
+    id text PRIMARY KEY NOT NULL,
+    name text,
+    owner_user_id text NOT NULL,
+    created_at integer NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS households_owner_idx ON households (owner_user_id)`,
+
+  `CREATE TABLE IF NOT EXISTS household_members (
+    id text PRIMARY KEY NOT NULL,
+    household_id text NOT NULL,
+    user_id text NOT NULL,
+    role text NOT NULL,
+    created_at integer NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS household_members_household_idx ON household_members (household_id)`,
+  `CREATE INDEX IF NOT EXISTS household_members_user_idx ON household_members (user_id)`,
+
+  `CREATE TABLE IF NOT EXISTS devices (
+    device_id text PRIMARY KEY NOT NULL,
+    user_id text NOT NULL,
+    household_id text NOT NULL,
+    created_at integer NOT NULL,
+    last_seen_at integer NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS devices_user_idx ON devices (user_id)`,
+
+  `CREATE TABLE IF NOT EXISTS household_invites (
+    code text PRIMARY KEY NOT NULL,
+    household_id text NOT NULL,
+    created_by_user_id text NOT NULL,
+    created_at integer NOT NULL,
+    expires_at integer NOT NULL,
+    redeemed_by_user_id text,
+    redeemed_at integer
+  )`,
 
   // -- Better Auth tables (see auth-schema.ts) -------------------------------
   `CREATE TABLE IF NOT EXISTS auth_user (
@@ -468,6 +541,10 @@ export function migrate(db: ApiDb, nowMs: number = Date.now()): void {
   addColumnIfMissing(db, "purchases", "package_size", "package_size text");
   addColumnIfMissing(db, "purchases", "unit", "unit text");
   addColumnIfMissing(db, "products", "shelf_life_days", "shelf_life_days integer");
+  // Per-user scoping: every synced table gains a household_id scope key.
+  for (const table of SYNCED_TABLE_NAMES) {
+    addColumnIfMissing(db, table, "household_id", "household_id text");
+  }
   db.sqlite
     .prepare(
       `INSERT INTO sync_meta (key, value, updated_at) VALUES ('server_seq', '0', ?)

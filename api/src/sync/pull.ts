@@ -7,7 +7,7 @@
  * engine treats as the terminal state). Each table query fetches limit+1 rows
  * which is enough to detect "more pages remain" after the merge.
  */
-import { and, asc, gt, isNotNull } from "drizzle-orm";
+import { and, asc, eq, gt, isNotNull } from "drizzle-orm";
 
 import type { ApiDb } from "../db/client.js";
 import { SYNC_TABLES } from "../db/registry.js";
@@ -28,13 +28,22 @@ export function pullDelta(
   db: ApiDb,
   afterSeq: number,
   limit: number = DEFAULT_PAGE_SIZE,
+  /** Owning household from the session; null in dev/no-auth mode (unscoped). */
+  scope: string | null = null,
 ): { records: SyncRecordDto[]; nextCursor: string | null } {
   const candidates: StampedRow[] = [];
   for (const spec of Object.values(SYNC_TABLES)) {
+    const conditions = [
+      isNotNull(spec.columns["serverSeq"]),
+      gt(spec.columns["serverSeq"], afterSeq),
+    ];
+    if (scope !== null) {
+      conditions.push(eq(spec.columns["householdId"], scope));
+    }
     const rows = db.drizzle
       .select()
       .from(spec.table)
-      .where(and(isNotNull(spec.columns["serverSeq"]), gt(spec.columns["serverSeq"], afterSeq)))
+      .where(and(...conditions))
       .orderBy(asc(spec.columns["serverSeq"]))
       .limit(limit + 1)
       .all() as unknown as Record<string, unknown>[];
@@ -60,7 +69,7 @@ function serializeRecord(
 ): SyncRecordDto {
   const fields: Record<string, unknown> = {};
   for (const column of spec.allColumns) {
-    if (column !== "serverSeq") {
+    if (column !== "serverSeq" && column !== "householdId") {
       fields[column] = row[column] ?? null;
     }
   }

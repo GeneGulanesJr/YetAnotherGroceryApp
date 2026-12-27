@@ -66,6 +66,7 @@ const SYNC_TABLES: Readonly<Record<string, Table>> = {
   receipt_lines: schema.receiptLines,
   purchases: schema.purchases,
   pantry_items: schema.pantryItems,
+  price_alerts: schema.priceAlerts,
   shopping_lists: schema.shoppingLists,
   shopping_list_items: schema.shoppingListItems,
 };

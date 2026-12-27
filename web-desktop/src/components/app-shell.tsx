@@ -15,6 +15,7 @@ import {
   Search,
   Lightbulb,
   PiggyBank,
+  Refrigerator,
 } from "lucide-react";
 
 import { cn } from "@/lib/utils";
@@ -26,6 +27,7 @@ const navItems = [
   { href: "/products", label: "Products", icon: Package },
   { href: "/stores", label: "Stores", icon: Store },
   { href: "/search", label: "Search", icon: Search },
+  { href: "/pantry", label: "Pantry", icon: Refrigerator },
   { href: "/insights", label: "Insights", icon: Lightbulb },
   { href: "/savings", label: "Savings", icon: PiggyBank },
   { href: "/reports", label: "Reports", icon: FileText },

@@ -1,4 +1,4 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { FlatList, Pressable, ScrollView, View } from "react-native";
 import { useFocusEffect, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -212,15 +212,26 @@ function ProductDetailModal({
   const [shelfLife, setShelfLife] = useState(
     product.shelfLifeDays === null ? "" : String(product.shelfLifeDays),
   );
+  const latestShelfLife = useRef(shelfLife);
+  useEffect(() => {
+    latestShelfLife.current = shelfLife;
+  }, [shelfLife]);
 
-  // Saved on blur: new pantry lots derive their use-by date from it.
-  const saveShelfLife = () => {
-    const days = Number.parseInt(shelfLife.trim(), 10);
+  // Saved on blur and once more when the sheet closes, so typing then tapping
+  // Close still persists. New pantry lots derive their use-by date from it.
+  const persistShelfLife = (value: string, productId: string, currentDays: number | null) => {
+    const days = Number.parseInt(value.trim(), 10);
     const next = Number.isFinite(days) && days > 0 ? days : null;
-    if (next !== product.shelfLifeDays) {
-      updateProduct(getDatabase(), product.id, { shelfLifeDays: next });
+    if (next !== currentDays) {
+      updateProduct(getDatabase(), productId, { shelfLifeDays: next });
     }
   };
+  const productId = product.id;
+  const currentShelfLifeDays = product.shelfLifeDays;
+  useEffect(
+    () => () => persistShelfLife(latestShelfLife.current, productId, currentShelfLifeDays),
+    [productId, currentShelfLifeDays],
+  );
 
   const unitPrice =
     product.packageSize !== null
@@ -264,12 +275,12 @@ function ProductDetailModal({
         <ProductStatsBlock productId={product.id} />
 
         <View className="mt-6">
-          <Field label="Shelf life (days)" hint="Optional — saves when you tap away">
+          <Field label="Shelf life (days)" hint="Optional — new pantry lots get a use-by date from it">
             <AppTextInput
               value={shelfLife}
               onChangeText={setShelfLife}
-              onBlur={saveShelfLife}
-              onSubmitEditing={saveShelfLife}
+              onBlur={() => persistShelfLife(shelfLife, product.id, product.shelfLifeDays)}
+              onSubmitEditing={() => persistShelfLife(shelfLife, product.id, product.shelfLifeDays)}
               keyboardType="number-pad"
               placeholder="e.g. 7"
             />

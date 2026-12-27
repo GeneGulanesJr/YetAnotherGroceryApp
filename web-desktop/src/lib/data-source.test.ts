@@ -104,7 +104,7 @@ describe("DesktopSqliteDataSource", () => {
     const rows = await sqlite
       .prepare("SELECT user_version AS version FROM pragma_user_version")
       .all() as { version: number }[];
-    expect(rows[0].version).toBe(6);
+    expect(rows[0].version).toBe(8);
     await expect(source.initialize()).resolves.toBeUndefined();
   });
 

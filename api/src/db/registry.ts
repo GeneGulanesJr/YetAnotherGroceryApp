@@ -20,6 +20,7 @@ export const MANAGED_FIELDS: ReadonlySet<string> = new Set([
   "syncStatus",
   "fieldVersionsJson",
   "serverSeq",
+  "householdId",
 ]);
 
 /** Columns the wire carries as epoch ms; ISO strings are coerced on intake. */
@@ -74,6 +75,7 @@ export const SYNC_TABLES: Readonly<Record<string, SyncTableSpec>> = Object.fromE
       ["receipt_lines", schema.receiptLines],
       ["purchases", schema.purchases],
       ["pantry_items", schema.pantryItems],
+      ["price_alerts", schema.priceAlerts],
       ["shopping_lists", schema.shoppingLists],
       ["shopping_list_items", schema.shoppingListItems],
     ] as const

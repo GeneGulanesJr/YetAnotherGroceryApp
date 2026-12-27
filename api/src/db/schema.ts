@@ -34,6 +34,8 @@ export const syncColumns = {
   fieldVersionsJson: text("field_versions_json"),
   /** Server-only: global change-sequence for pull cursors (see README). */
   serverSeq: integer("server_seq"),
+  /** Server-owned scope key: the household that owns the row (null = unclaimed/dev). */
+  householdId: text("household_id"),
 };
 
 export const categories = sqliteTable("categories", {
@@ -184,6 +186,14 @@ export const pantryItems = sqliteTable("pantry_items", {
   purchasedAt: integer("purchased_at").notNull(),
 });
 
+export const priceAlerts = sqliteTable("price_alerts", {
+  ...syncColumns,
+  productId: text("product_id").notNull(),
+  currency: text("currency").notNull(),
+  /** Alert when the latest price at or below this (minor units). */
+  targetMinor: integer("target_minor").notNull(),
+});
+
 export const shoppingLists = sqliteTable("shopping_lists", {
   ...syncColumns,
   name: text("name").notNull(),
@@ -254,6 +264,49 @@ export const syncMeta = sqliteTable("sync_meta", {
   key: text("key").primaryKey(),
   value: text("value"),
   updatedAt: integer("updated_at").notNull(),
+});
+
+// ---------------------------------------------------------------------------
+// Per-user scoping (auth.ts AUTH_TODO) and family sharing. A household owns
+// every synced row; a user belongs to one household, and each device is bound
+// to the user who registered it.
+//
+// Server-only tables — nothing here is synced; a client's sync scope is
+// resolved from its session + device id on every request.
+// ---------------------------------------------------------------------------
+
+export const households = sqliteTable("households", {
+  id: text("id").primaryKey(),
+  name: text("name"),
+  /** User who created it; only they can invite or remove members. */
+  ownerUserId: text("owner_user_id").notNull(),
+  createdAt: integer("created_at").notNull(),
+});
+
+export const householdMembers = sqliteTable("household_members", {
+  id: text("id").primaryKey(),
+  householdId: text("household_id").notNull(),
+  userId: text("user_id").notNull(),
+  role: text("role").notNull(), // owner | member
+  createdAt: integer("created_at").notNull(),
+});
+
+export const devices = sqliteTable("devices", {
+  deviceId: text("device_id").primaryKey(),
+  userId: text("user_id").notNull(),
+  householdId: text("household_id").notNull(),
+  createdAt: integer("created_at").notNull(),
+  lastSeenAt: integer("last_seen_at").notNull(),
+});
+
+export const householdInvites = sqliteTable("household_invites", {
+  code: text("code").primaryKey(),
+  householdId: text("household_id").notNull(),
+  createdByUserId: text("created_by_user_id").notNull(),
+  createdAt: integer("created_at").notNull(),
+  expiresAt: integer("expires_at").notNull(),
+  redeemedByUserId: text("redeemed_by_user_id"),
+  redeemedAt: integer("redeemed_at"),
 });
 
 export type Category = typeof categories.$inferSelect;

@@ -223,6 +223,18 @@ export interface DataSource {
   getReceiptAnalytics(filters?: AnalyticsFilters): Promise<ReceiptAnalytics[]>;
   /** Savings from corrected pricing: totals, by store and by month. */
   getSavingsSummary(filters?: AnalyticsFilters): Promise<SavingsSummary[]>;
+  /** What is at home now: pantry quantity per product, soonest use-by first. */
+  getPantry(): Promise<PantryRow[]>;
+}
+
+/** One pantry line: SUM(quantity) across live lots. */
+export interface PantryRow {
+  productId: string;
+  productName: string;
+  totalQuantity: number;
+  /** Soonest use-by date (epoch ms), or null when no lot is dated. */
+  expiresAt: number | null;
+  lotCount: number;
 }
 
 /** Empty results — the pre-backend state. */
@@ -269,6 +281,9 @@ export class PlaceholderDataSource implements DataSource {
     return [];
   }
   async getSavingsSummary(_filters?: AnalyticsFilters): Promise<SavingsSummary[]> {
+    return [];
+  }
+  async getPantry(): Promise<PantryRow[]> {
     return [];
   }
 }
@@ -353,6 +368,9 @@ export class ApiDataSource implements DataSource {
   }
   getSavingsSummary(filters?: AnalyticsFilters): Promise<SavingsSummary[]> {
     return this.getJson<SavingsSummary[]>("/analytics/savings", filters);
+  }
+  getPantry(): Promise<PantryRow[]> {
+    return this.getJson<PantryRow[]>("/analytics/pantry");
   }
 }
 
@@ -521,6 +539,35 @@ export class DesktopSqliteDataSource implements DataSource {
   readonly kind = "desktop-sqlite" as const;
 
   constructor(private readonly executor: SqlExecutor) {}
+
+  async getPantry(): Promise<PantryRow[]> {
+    const rows = await this.executor.select<{
+      product_id: string;
+      product_name: string;
+      total_quantity: number;
+      expires_at: number | null;
+      lot_count: number;
+    }>(
+      `SELECT i.product_id AS product_id,
+              pr.name AS product_name,
+              SUM(i.quantity) AS total_quantity,
+              MIN(i.expires_at) AS expires_at,
+              COUNT(*) AS lot_count
+       FROM pantry_items i
+       JOIN products pr ON pr.id = i.product_id
+       WHERE i.deleted_at IS NULL AND pr.deleted_at IS NULL
+       GROUP BY i.product_id, pr.name
+       HAVING SUM(i.quantity) > 0
+       ORDER BY (MIN(i.expires_at) IS NULL), MIN(i.expires_at), pr.name, i.product_id`,
+    );
+    return rows.map((row) => ({
+      productId: row.product_id,
+      productName: row.product_name,
+      totalQuantity: Number(row.total_quantity),
+      expiresAt: row.expires_at === null || row.expires_at === undefined ? null : Number(row.expires_at),
+      lotCount: Number(row.lot_count),
+    }));
+  }
 
   /** Applies the shared embedded migrations (same SQL as mobile) exactly once. */
   async initialize(): Promise<void> {

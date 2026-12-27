@@ -9,7 +9,7 @@ import {
   setPantryLotExpiry,
 } from "../repositories/pantry";
 import { createProduct, updateProduct } from "../repositories/products";
-import { addProductToTrip, startTrip } from "../repositories/trips";
+import { addProductToTrip, removePurchase, restorePurchase, startTrip } from "../repositories/trips";
 import { createTestDb } from "../test-helpers";
 import type { Db } from "../types";
 
@@ -180,6 +180,19 @@ describe("pantry", () => {
     const fresh = addPantryLot(db, { productId: milk.id, quantity: 1 });
     expect(fresh.expiresAt).not.toBeNull();
     expect(fresh.expiresAt!.getTime() - fresh.purchasedAt.getTime()).toBe(DAY_MS);
+  });
+
+  it("takes the units back when a trip line is removed and re-adds them on undo", () => {
+    const milk = createProduct(db, { name: "Milk 1L" });
+    const { purchase } = addToTrip(milk.id, 2);
+    expect(listPantry(db)[0].totalQuantity).toBe(2);
+
+    expect(removePurchase(db, purchase.id)).toBe(true);
+    expect(listPantry(db)).toHaveLength(0);
+
+    const restored = restorePurchase(db, purchase.id);
+    expect(restored?.quantity).toBe(2);
+    expect(listPantry(db)[0].totalQuantity).toBe(2);
   });
 
   it("returns zero consumed when nothing is left", () => {

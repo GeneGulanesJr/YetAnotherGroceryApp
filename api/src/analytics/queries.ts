@@ -23,6 +23,11 @@ export interface AnalyticsFilters {
   currency?: string;
   /** Minutes offset from UTC used for day/month bucketing (display timezone). */
   tzOffsetMinutes?: number;
+  /**
+   * Owning household (set from the session by the routes). Undefined keeps the
+   * legacy unscoped read used by local dev and the unscoped test suite.
+   */
+  householdId?: string;
 }
 
 export interface SpendingSummary {
@@ -106,6 +111,10 @@ interface PriceWatchSqlRow {
 function purchasesWhere(filters: AnalyticsFilters): { sql: string; params: unknown[] } {
   const conditions = ["p.deleted_at IS NULL"];
   const params: unknown[] = [];
+  if (filters.householdId !== undefined) {
+    conditions.push("p.household_id = ?");
+    params.push(filters.householdId);
+  }
   if (filters.rangeDays !== undefined) {
     conditions.push("p.purchased_at >= ?");
     params.push(Date.now() - filters.rangeDays * DAY_MS);
@@ -211,6 +220,10 @@ export function getSpendingByCategory(db: ApiDb, filters: AnalyticsFilters = {})
 export function getPriceWatch(db: ApiDb, filters: AnalyticsFilters = {}): PriceWatchRow[] {
   const conditions = ["pr.deleted_at IS NULL", "p.deleted_at IS NULL"];
   const params: unknown[] = [];
+  if (filters.householdId !== undefined) {
+    conditions.push("p.household_id = ?");
+    params.push(filters.householdId);
+  }
   if (filters.currency !== undefined) {
     conditions.push("p.currency = ?");
     params.push(filters.currency);
@@ -500,6 +513,13 @@ function discrepancyWhere(filters: AnalyticsFilters): { sql: string; params: unk
 export function searchProducts(db: ApiDb, filters: SearchFilters = {}): ProductSearchRow[] {
   const conditions = ["pr.deleted_at IS NULL", "pr.archived_at IS NULL"];
   const params: unknown[] = [];
+  // Household rows carry the scope key on products as well as prices/purchases;
+  // the subqueries below reuse the same scope so a product's last price never
+  // comes from someone else's household.
+  if (filters.householdId !== undefined) {
+    conditions.push("pr.household_id = ?");
+    params.push(filters.householdId);
+  }
   const query = filters.query?.trim() ?? "";
   if (query !== "") {
     conditions.push("(lower(pr.name) LIKE ? OR lower(coalesce(pr.brand, '')) LIKE ?)");
@@ -602,6 +622,10 @@ export function getProductAnalytics(db: ApiDb, filters: AnalyticsFilters = {}): 
   const where = purchasesWhere(filters);
   const priceConditions = ["p.deleted_at IS NULL", "pr.deleted_at IS NULL"];
   const priceParams: unknown[] = [];
+  if (filters.householdId !== undefined) {
+    priceConditions.push("p.household_id = ?");
+    priceParams.push(filters.householdId);
+  }
   if (filters.currency !== undefined) {
     priceConditions.push("p.currency = ?");
     priceParams.push(filters.currency);
@@ -854,6 +878,10 @@ export function getShoppingBehavior(db: ApiDb, filters: AnalyticsFilters = {}): 
 export function getPriceIntelligence(db: ApiDb, filters: AnalyticsFilters = {}): PriceIntelligence[] {
   const conditions = ["p.deleted_at IS NULL", "pr.deleted_at IS NULL"];
   const params: unknown[] = [];
+  if (filters.householdId !== undefined) {
+    conditions.push("p.household_id = ?");
+    params.push(filters.householdId);
+  }
   if (filters.currency !== undefined) {
     conditions.push("p.currency = ?");
     params.push(filters.currency);

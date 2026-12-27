@@ -107,6 +107,12 @@ export function SettingsScreen() {
               title="Sign in or manage account"
               detail="Optional, for sync between devices"
               onPress={() => navigation.navigate("Auth")}
+            />
+            <ListRow
+              icon="people-outline"
+              title="Family sharing"
+              detail="Share one pantry with your household"
+              onPress={() => navigation.navigate("Family")}
               last
             />
           </>
