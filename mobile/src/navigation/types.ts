@@ -27,5 +27,6 @@ export type RootStackParamList = {
   };
   PriceCapture: { productId: string; barcode?: string } & CapturedPrice;
   PriceTag: { productId: string };
+  LabelScan: undefined;
   ReceiptCapture: { tripId?: string };
 };
