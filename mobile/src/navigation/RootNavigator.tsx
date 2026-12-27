@@ -6,6 +6,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 
 import { AuthScreen } from "../screens/AuthScreen";
 import { CategoriesScreen } from "../screens/CategoriesScreen";
+import { LabelScanScreen } from "../screens/LabelScanScreen";
 import { LibraryScreen } from "../screens/LibraryScreen";
 import { ListsScreen } from "../screens/ListsScreen";
 import { SettingsScreen } from "../screens/SettingsScreen";
@@ -114,6 +115,11 @@ export function RootNavigator() {
         <Stack.Screen
           name="PriceTag"
           component={PriceTagScreen}
+          options={{ headerShown: false, presentation: "fullScreenModal" }}
+        />
+        <Stack.Screen
+          name="LabelScan"
+          component={LabelScanScreen}
           options={{ headerShown: false, presentation: "fullScreenModal" }}
         />
         <Stack.Screen

@@ -428,6 +428,14 @@ function HomeSections({ view, setView, navigation }: { view: TripView; setView: 
   const currency = view.trip?.currency ?? getDefaultCurrency(getDatabase());
   return (
     <View>
+      <View className="mt-3">
+        <PrimaryButton
+          label="Check a label"
+          icon="nutrition-outline"
+          variant="secondary"
+          onPress={() => navigation.navigate("LabelScan")}
+        />
+      </View>
       {view.trip !== null && quickAdd.length > 0 ? (
         <View>
           <SectionHead title="Quick add" />
