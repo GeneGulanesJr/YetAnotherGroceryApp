@@ -53,6 +53,8 @@ export interface ProductUpdate {
   notes?: string | null;
   isFavorite?: 0 | 1;
   shelfLifeDays?: number | null;
+  /** Replace or clear the product photo (spec: "Replace product photo"). */
+  photoImageId?: string | null;
 }
 
 export function createProduct(db: Db, input: ProductInput): Product {

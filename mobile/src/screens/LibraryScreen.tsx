@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { FlatList, Pressable, ScrollView, View } from "react-native";
+import { FlatList, Image, Pressable, ScrollView, View } from "react-native";
 import { useFocusEffect, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 
@@ -16,6 +16,7 @@ import {
   Text,
 } from "../components/ui";
 import { getDatabase } from "../db/database";
+import { ingestImage, pickProductPhoto } from "../capture/images";
 import { listCategories } from "../db/repositories/categories";
 import {
   archiveProduct,
@@ -27,6 +28,7 @@ import {
 } from "../db/repositories/products";
 import { priceHistoryForProduct, getProductPriceStats } from "../db/repositories/prices";
 import { getProductPurchaseStats } from "../db/repositories/products";
+import { getImageRecord } from "../db/repositories/images";
 import { getPriceAlert, removePriceAlert, setPriceAlert } from "../db/repositories/alerts";
 import { getDefaultCurrency } from "../db/repositories/meta";
 import type { RootStackParamList } from "../navigation/types";
@@ -148,6 +150,7 @@ export function LibraryScreen({
               android_ripple={{ color: t.line }}
               className={`min-h-16 flex-row items-center gap-3 py-3 ${index === products.length - 1 ? "" : "border-b border-line"}`}
             >
+              {item.photoImageId !== null ? <PhotoThumb imageId={item.photoImageId} /> : null}
               <View className="flex-1">
                 <Text>{item.name}</Text>
                 <Text variant="meta" tone="meta">
@@ -200,6 +203,14 @@ export function LibraryScreen({
   );
 }
 
+function PhotoThumb({ imageId }: { imageId: string }) {
+  const uri = getImageRecord(getDatabase(), imageId)?.localUri ?? null;
+  if (uri === null) {
+    return null;
+  }
+  return <Image source={{ uri }} className="h-12 w-12 rounded-xl border-2 border-outline" />;
+}
+
 function ProductDetailModal({
   detail,
   onClose,
@@ -211,6 +222,23 @@ function ProductDetailModal({
 }) {
   const prices = priceHistoryForProduct(getDatabase(), detail.product.id, 10);
   const product = detail.product;
+  const [photoUri, setPhotoUri] = useState(
+    product.photoImageId === null ? null : (getImageRecord(getDatabase(), product.photoImageId)?.localUri ?? null),
+  );
+  const [photoBusy, setPhotoBusy] = useState(false);
+  const replacePhoto = async () => {
+    setPhotoBusy(true);
+    try {
+      const picked = await pickProductPhoto();
+      if (picked !== null) {
+        const { record } = await ingestImage(getDatabase(), picked);
+        updateProduct(getDatabase(), product.id, { photoImageId: record.id });
+        setPhotoUri(record.localUri ?? picked);
+      }
+    } finally {
+      setPhotoBusy(false);
+    }
+  };
   const [shelfLife, setShelfLife] = useState(
     product.shelfLifeDays === null ? "" : String(product.shelfLifeDays),
   );
@@ -271,7 +299,23 @@ function ProductDetailModal({
   return (
     <FullScreenModal onClose={onClose}>
       <View className="flex-1 px-5 pt-6">
-        <Text variant="display">{product.name}</Text>
+        <View className="flex-row items-center gap-3">
+          {photoUri !== null ? (
+            <Image source={{ uri: photoUri }} className="h-24 w-24 rounded-2xl border-2 border-outline" />
+          ) : null}
+          <View className="flex-1">
+            <Text variant="display">{product.name}</Text>
+          </View>
+        </View>
+        <View className="mt-3">
+          <PrimaryButton
+            label={photoUri === null ? "Add photo" : "Replace photo"}
+            icon="image-outline"
+            variant="secondary"
+            loading={photoBusy}
+            onPress={() => void replacePhoto()}
+          />
+        </View>
         <Text tone="secondary" className="mt-1">
           {[product.brand, detail.category?.name]
             .filter((part): part is string => part !== null && part !== undefined)

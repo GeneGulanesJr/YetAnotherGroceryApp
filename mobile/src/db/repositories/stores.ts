@@ -7,6 +7,8 @@ export interface StoreInput {
   name: string;
   branch?: string | null;
   address?: string | null;
+  /** Optional store logo (specs.md "Store Information"). */
+  logoImageId?: string | null;
 }
 
 export function createStore(db: Db, input: StoreInput): Store {
@@ -14,7 +16,7 @@ export function createStore(db: Db, input: StoreInput): Store {
     name: input.name.trim(),
     branch: input.branch?.trim() || null,
     address: input.address?.trim() || null,
-    logoImageId: null,
+    logoImageId: input.logoImageId ?? null,
   });
 }
 

@@ -1,5 +1,5 @@
 import { useCallback, useState } from "react";
-import { ScrollView, View } from "react-native";
+import { Image, ScrollView, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 
 import { ScreenContainer } from "../components/ScreenContainer";
@@ -14,6 +14,8 @@ import {
   Text,
 } from "../components/ui";
 import { getDatabase } from "../db/database";
+import { ingestImage, pickProductPhoto } from "../capture/images";
+import { getImageRecord } from "../db/repositories/images";
 import {
   createStore,
   listStores,
@@ -55,6 +57,11 @@ export function StoresScreen() {
               <ListRow
                 key={store.id}
                 icon="storefront-outline"
+                imageUri={
+                  store.logoImageId === null
+                    ? undefined
+                    : (getImageRecord(getDatabase(), store.logoImageId)?.localUri ?? undefined)
+                }
                 title={store.name}
                 detail={[store.branch, store.address].filter(Boolean).join(" · ") || undefined}
                 onPress={() => setEditing(store)}
@@ -118,18 +125,39 @@ function StoreFormSheet({
   title: string;
   initial?: Store;
   onClose: () => void;
-  onSubmit: (input: { name: string; branch: string | null; address: string | null }) => boolean;
+  onSubmit: (input: {
+    name: string;
+    branch: string | null;
+    address: string | null;
+    logoImageId: string | null;
+  }) => boolean;
 }) {
   const [name, setName] = useState(initial?.name ?? "");
   const [branch, setBranch] = useState(initial?.branch ?? "");
   const [address, setAddress] = useState(initial?.address ?? "");
+  const [logoImageId, setLogoImageId] = useState<string | null>(initial?.logoImageId ?? null);
+  const [logoUri, setLogoUri] = useState<string | null>(
+    initial?.logoImageId === null || initial?.logoImageId === undefined
+      ? null
+      : (getImageRecord(getDatabase(), initial.logoImageId)?.localUri ?? null),
+  );
   const valid = name.trim().length > 0;
+  const chooseLogo = async () => {
+    const picked = await pickProductPhoto();
+    if (picked === null) {
+      return;
+    }
+    const { record } = await ingestImage(getDatabase(), picked);
+    setLogoImageId(record.id);
+    setLogoUri(record.localUri ?? picked);
+  };
   const save = () => {
     if (
       onSubmit({
         name: name.trim(),
         branch: branch.trim() === "" ? null : branch.trim(),
         address: address.trim() === "" ? null : address.trim(),
+        logoImageId,
       })
     ) {
       onClose();
@@ -146,6 +174,19 @@ function StoreFormSheet({
       </Field>
       <Field label="Address" hint="Optional">
         <AppTextInput value={address} onChangeText={setAddress} placeholder="Street, city" />
+      </Field>
+      <Field label="Logo" hint="Optional. Stored on this phone.">
+        <View className="flex-row items-center gap-3">
+          {logoUri !== null ? (
+            <Image source={{ uri: logoUri }} className="h-14 w-14 rounded-2xl border-2 border-outline" />
+          ) : null}
+          <PrimaryButton
+            label={logoUri === null ? "Choose logo" : "Replace logo"}
+            icon="image-outline"
+            variant="secondary"
+            onPress={() => void chooseLogo()}
+          />
+        </View>
       </Field>
       <PrimaryButton label="Save" disabled={!valid} onPress={save} />
     </BottomSheet>

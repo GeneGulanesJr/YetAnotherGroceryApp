@@ -8,6 +8,7 @@ import {
   searchProducts,
   updateProduct,
 } from "../repositories/products";
+import { createImageRecord } from "../repositories/images";
 import { recordPrice } from "../repositories/prices";
 import { createTestDb } from "../test-helpers";
 import type { Db } from "../types";
@@ -88,5 +89,17 @@ describe("products repository", () => {
     updateProduct(db, juice.id, { brand: "Tropics" });
     expect(getRecentBrands(db)).toContain("Tropics");
     expect(getRecentBrands(db)).not.toContain("Tropic");
+  });
+
+  it("replaces and clears the product photo", () => {
+    const photo = createImageRecord(db, { localUri: "file:///milk.jpg" });
+    const milk = createProduct(db, { name: "Milk" });
+    expect(milk.photoImageId).toBeNull();
+
+    const withPhoto = updateProduct(db, milk.id, { photoImageId: photo.id });
+    expect(withPhoto?.photoImageId).toBe(photo.id);
+
+    const cleared = updateProduct(db, milk.id, { photoImageId: null });
+    expect(cleared?.photoImageId).toBeNull();
   });
 });
