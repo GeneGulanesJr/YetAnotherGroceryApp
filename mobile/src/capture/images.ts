@@ -5,8 +5,9 @@ import { sha256 } from "js-sha256";
 
 import { segmentSubjects, type CutoutSubject } from "../../modules/item-cutout";
 import { newId } from "../db/context";
-import { createImageRecord, saveImageCutout } from "../db/repositories/images";
-import type { ImageRecord } from "../db/schema";
+import { createImageRecord, deleteImageRecord, getImageRecord, saveImageCutout } from "../db/repositories/images";
+import { eq } from "drizzle-orm";
+import { imageCutouts, type ImageRecord } from "../db/schema";
 import type { Db } from "../db/types";
 import { pickSubject } from "./cutout";
 import type { OcrResult } from "./ocr";
@@ -133,4 +134,32 @@ export async function pickProductPhoto(): Promise<string | null> {
     return null;
   }
   return result.assets[0].uri;
+}
+
+/**
+ * Deletes an image that nothing references any more: its files first (best
+ * effort — a missing file must not block the replacement) and then the record,
+ * so a replaced product photo or store logo stops taking up space offline.
+ */
+export function discardImage(db: Db, imageId: string): void {
+  const record = getImageRecord(db, imageId);
+  if (record === undefined) {
+    return;
+  }
+  const cutout = db
+    .select()
+    .from(imageCutouts)
+    .where(eq(imageCutouts.imageId, imageId))
+    .get();
+  for (const uri of [record.localUri, record.thumbnailUri, cutout?.uri]) {
+    if (uri === null || uri === undefined || uri === "") {
+      continue;
+    }
+    try {
+      new File(uri).delete();
+    } catch {
+      // Already gone or not ours: the row is what matters.
+    }
+  }
+  deleteImageRecord(db, imageId);
 }

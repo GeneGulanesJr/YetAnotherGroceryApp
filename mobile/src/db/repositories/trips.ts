@@ -247,7 +247,28 @@ export function restorePurchase(db: Db, purchaseId: string): Purchase | undefine
     if (removed === undefined) {
       return undefined;
     }
-    // shortcut: a product re-added before the undo leaves two lines, merge here if that ever bites.
+    // Re-adding the product before the undo leaves one live line: fold the
+    // restored quantity back into it instead of ending up with two lines.
+    const live = removed.tripId === null
+      ? undefined
+      : tx
+          .select()
+          .from(purchases)
+          .where(
+            and(
+              eq(purchases.tripId, removed.tripId),
+              eq(purchases.productId, removed.productId),
+              isNull(purchases.receiptId),
+              isNull(purchases.deletedAt),
+            ),
+          )
+          .limit(1)
+          .get();
+    if (live !== undefined) {
+      const merged = trackUpdate(tx, purchases, live.id, { quantity: live.quantity + removed.quantity });
+      syncPantryForPurchase(tx, merged!, live.quantity);
+      return merged;
+    }
     const restored = trackInsert(tx, purchases, removed);
     // The remove took the units out of the old lot; the restored line (a new
     // row id) seeds a fresh lot of its own.

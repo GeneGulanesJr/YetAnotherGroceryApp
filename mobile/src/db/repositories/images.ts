@@ -1,7 +1,7 @@
 import { and, eq, isNull } from "drizzle-orm";
 import { imageCutouts, images, type ImageRecord } from "../schema";
 import { now } from "../context";
-import { trackInsert, trackUpdate } from "../outbox";
+import { trackDelete, trackInsert, trackUpdate } from "../outbox";
 import type { Db } from "../types";
 
 export interface ImageInput {
@@ -60,4 +60,14 @@ export function getImageRecord(db: Db, id: string): ImageRecord | undefined {
     .from(images)
     .where(and(eq(images.id, id), isNull(images.deletedAt)))
     .get();
+}
+
+/**
+ * Tombstones an image no longer referenced by a product or store and drops its
+ * local cutout row. The files on disk go with it — see `discardImage` in
+ * capture/images.ts, which owns the file system side.
+ */
+export function deleteImageRecord(db: Db, id: string): boolean {
+  db.delete(imageCutouts).where(eq(imageCutouts.imageId, id)).run();
+  return trackDelete(db, images, id);
 }

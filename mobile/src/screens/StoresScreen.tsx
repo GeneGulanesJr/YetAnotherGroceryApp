@@ -14,7 +14,7 @@ import {
   Text,
 } from "../components/ui";
 import { getDatabase } from "../db/database";
-import { ingestImage, pickProductPhoto } from "../capture/images";
+import { ingestImage, pickProductPhoto, discardImage } from "../capture/images";
 import { getImageRecord } from "../db/repositories/images";
 import {
   createStore,
@@ -160,6 +160,10 @@ function StoreFormSheet({
         logoImageId,
       })
     ) {
+      // Only once the store points at the new logo is the old one garbage.
+      if (initial?.logoImageId !== null && initial?.logoImageId !== undefined && initial.logoImageId !== logoImageId) {
+        discardImage(getDatabase(), initial.logoImageId);
+      }
       onClose();
     }
   };
