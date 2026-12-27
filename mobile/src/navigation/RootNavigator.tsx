@@ -6,6 +6,7 @@ import { createNativeStackNavigator } from "@react-navigation/native-stack";
 
 import { AuthScreen } from "../screens/AuthScreen";
 import { CategoriesScreen } from "../screens/CategoriesScreen";
+import { InventoryScreen } from "../screens/InventoryScreen";
 import { LabelScanScreen } from "../screens/LabelScanScreen";
 import { LibraryScreen } from "../screens/LibraryScreen";
 import { ListsScreen } from "../screens/ListsScreen";
@@ -81,6 +82,7 @@ export function RootNavigator() {
         <Stack.Screen name="Library" component={LibraryScreen} options={{ title: "Library" }} />
         <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: "Settings" }} />
         <Stack.Screen name="Categories" component={CategoriesScreen} options={{ title: "Categories" }} />
+        <Stack.Screen name="Inventory" component={InventoryScreen} options={{ title: "Inventory" }} />
         <Stack.Screen name="Stores" component={StoresScreen} options={{ title: "Stores" }} />
         <Stack.Screen
           name="Auth"

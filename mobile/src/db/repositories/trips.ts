@@ -14,6 +14,7 @@ import {
 } from "../schema";
 import { now } from "../context";
 import { trackDelete, trackInsert, trackUpdate } from "../outbox";
+import { syncPantryForPurchase } from "./pantry";
 import type { Db } from "../types";
 
 export interface TripInput {
@@ -154,6 +155,7 @@ export function addProductToTrip(db: Db, input: AddToTripInput): AddToTripResult
       const updated = trackUpdate(tx, purchases, existing.id, {
         quantity: existing.quantity + (input.quantity ?? 1),
       });
+      syncPantryForPurchase(tx, updated!, existing.quantity);
       return { purchase: updated!, duplicate: true };
     }
 
@@ -188,6 +190,9 @@ export function addProductToTrip(db: Db, input: AddToTripInput): AddToTripResult
       priceDiscrepancyMinor: null,
       purchasedAt: now(),
     });
+    // Every confirmed purchase seeds its own pantry lot here — the one place
+    // purchase rows are created.
+    syncPantryForPurchase(tx, purchase, 0);
     return { purchase, duplicate: false };
   });
 }
@@ -201,10 +206,23 @@ export function setPurchaseQuantity(
     removePurchase(db, purchaseId);
     return undefined;
   }
-  return trackUpdate(db, purchases, purchaseId, { quantity });
+  return db.transaction((tx) => {
+    const existing = tx
+      .select()
+      .from(purchases)
+      .where(eq(purchases.id, purchaseId))
+      .get();
+    const updated = trackUpdate(tx, purchases, purchaseId, { quantity });
+    if (existing !== undefined) {
+      syncPantryForPurchase(tx, updated!, existing.quantity);
+    }
+    return updated;
+  });
 }
 
 export function removePurchase(db: Db, purchaseId: string): boolean {
+  // shortcut: the pantry lot seeded by this line stays put (undo restores the
+  // line without re-seeding, so remove + undo is pantry-neutral).
   return trackDelete(db, purchases, purchaseId);
 }
 

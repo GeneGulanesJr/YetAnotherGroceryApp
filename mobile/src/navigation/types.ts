@@ -14,6 +14,7 @@ export type RootStackParamList = {
   Settings: undefined;
   Auth: undefined;
   Categories: undefined;
+  Inventory: undefined;
   Stores: undefined;
   Scanner: undefined;
   ProductResolve: { barcode: string; format?: string };

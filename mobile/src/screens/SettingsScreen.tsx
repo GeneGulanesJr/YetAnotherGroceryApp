@@ -87,6 +87,12 @@ export function SettingsScreen() {
             title="Stores"
             detail="Branches and addresses"
             onPress={() => navigation.navigate("Stores")}
+          />
+          <ListRow
+            icon="basket-outline"
+            title="Inventory"
+            detail="What is at home, with use-by dates"
+            onPress={() => navigation.navigate("Inventory")}
             last
           />
         </View>

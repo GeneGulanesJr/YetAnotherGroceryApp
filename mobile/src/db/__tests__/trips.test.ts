@@ -183,9 +183,8 @@ describe("shopping trips", () => {
     completeTrip(db, trip.id);
 
     const delta = getPendingMutationCount(db) - before;
-    // trip insert + product insert + purchase insert + purchase insert? no:
-    // trip + product + purchase + trip update = 4
-    expect(delta).toBe(4);
+    // trip + product + purchase + pantry lot (seeded by the purchase) + trip update
+    expect(delta).toBe(5);
   });
 
   describe("line photos", () => {

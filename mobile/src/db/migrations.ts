@@ -137,5 +137,19 @@ export const migrations: EmbeddedMigration[] = [
       "ALTER TABLE `purchases` ADD `package_size` text;",
       "ALTER TABLE `purchases` ADD `unit` text;"
     ]
+  },
+  {
+    id: "0006_fearless_maximus",
+    statements: [
+      "CREATE TABLE `pantry_items` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`created_at` integer NOT NULL,\n\t`updated_at` integer NOT NULL,\n\t`deleted_at` integer,\n\t`device_id` text NOT NULL,\n\t`revision` integer DEFAULT 0 NOT NULL,\n\t`sync_status` text NOT NULL,\n\t`field_versions_json` text,\n\t`product_id` text NOT NULL,\n\t`purchase_id` text,\n\t`quantity` integer DEFAULT 1 NOT NULL,\n\t`expires_at` integer,\n\t`purchased_at` integer NOT NULL,\n\tFOREIGN KEY (`product_id`) REFERENCES `products`(`id`) ON UPDATE no action ON DELETE no action,\n\tFOREIGN KEY (`purchase_id`) REFERENCES `purchases`(`id`) ON UPDATE no action ON DELETE no action\n);",
+      "CREATE INDEX `pantry_items_product_id_idx` ON `pantry_items` (`product_id`);",
+      "CREATE INDEX `pantry_items_purchase_id_idx` ON `pantry_items` (`purchase_id`);",
+      "CREATE INDEX `pantry_items_expires_at_idx` ON `pantry_items` (`expires_at`);",
+      "CREATE INDEX `pantry_items_purchased_at_idx` ON `pantry_items` (`purchased_at`);",
+      "CREATE INDEX `pantry_items_updated_at_idx` ON `pantry_items` (`updated_at`);",
+      "CREATE INDEX `pantry_items_deleted_at_idx` ON `pantry_items` (`deleted_at`);",
+      "CREATE INDEX `pantry_items_sync_status_idx` ON `pantry_items` (`sync_status`);",
+      "ALTER TABLE `products` ADD `shelf_life_days` integer;"
+    ]
   }
 ];

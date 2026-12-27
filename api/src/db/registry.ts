@@ -31,6 +31,7 @@ export const TIMESTAMP_FIELDS: ReadonlySet<string> = new Set([
   "startedAt",
   "endedAt",
   "purchasedAt",
+  "expiresAt",
   "verifiedAt",
   "archivedAt",
 ]);
@@ -72,6 +73,7 @@ export const SYNC_TABLES: Readonly<Record<string, SyncTableSpec>> = Object.fromE
       ["receipts", schema.receipts],
       ["receipt_lines", schema.receiptLines],
       ["purchases", schema.purchases],
+      ["pantry_items", schema.pantryItems],
       ["shopping_lists", schema.shoppingLists],
       ["shopping_list_items", schema.shoppingListItems],
     ] as const

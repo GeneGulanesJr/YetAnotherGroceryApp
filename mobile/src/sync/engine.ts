@@ -43,6 +43,7 @@ const TIMESTAMP_COLUMNS = new Set([
   "startedAt",
   "endedAt",
   "purchasedAt",
+  "expiresAt",
   "verifiedAt",
   "archivedAt",
 ]);
@@ -64,6 +65,7 @@ const SYNC_TABLES: Readonly<Record<string, Table>> = {
   receipts: schema.receipts,
   receipt_lines: schema.receiptLines,
   purchases: schema.purchases,
+  pantry_items: schema.pantryItems,
   shopping_lists: schema.shoppingLists,
   shopping_list_items: schema.shoppingListItems,
 };

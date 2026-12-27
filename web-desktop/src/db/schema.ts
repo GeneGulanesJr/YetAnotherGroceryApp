@@ -99,6 +99,7 @@ export const products = sqliteTable(
     photoImageId: text("photo_image_id").references(() => images.id),
     isFavorite: integer("is_favorite").notNull().default(0),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
+    shelfLifeDays: integer("shelf_life_days"),
   },
   (table) => ({
     categoryIdIdx: index("products_category_id_idx").on(table.categoryId),
@@ -290,6 +291,29 @@ export const purchases = sqliteTable(
     updatedAtIdx: index("purchases_updated_at_idx").on(table.updatedAt),
     deletedAtIdx: index("purchases_deleted_at_idx").on(table.deletedAt),
     syncStatusIdx: index("purchases_sync_status_idx").on(table.syncStatus),
+  }),
+);
+
+export const pantryItems = sqliteTable(
+  "pantry_items",
+  {
+    ...syncColumns,
+    productId: text("product_id")
+      .notNull()
+      .references(() => products.id),
+    purchaseId: text("purchase_id").references(() => purchases.id),
+    quantity: integer("quantity").notNull().default(1),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }),
+    purchasedAt: integer("purchased_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (table) => ({
+    productIdIdx: index("pantry_items_product_id_idx").on(table.productId),
+    purchaseIdIdx: index("pantry_items_purchase_id_idx").on(table.purchaseId),
+    expiresAtIdx: index("pantry_items_expires_at_idx").on(table.expiresAt),
+    purchasedAtIdx: index("pantry_items_purchased_at_idx").on(table.purchasedAt),
+    updatedAtIdx: index("pantry_items_updated_at_idx").on(table.updatedAt),
+    deletedAtIdx: index("pantry_items_deleted_at_idx").on(table.deletedAt),
+    syncStatusIdx: index("pantry_items_sync_status_idx").on(table.syncStatus),
   }),
 );
 
@@ -520,6 +544,7 @@ export type Trip = typeof trips.$inferSelect;
 export type Receipt = typeof receipts.$inferSelect;
 export type ReceiptLine = typeof receiptLines.$inferSelect;
 export type Purchase = typeof purchases.$inferSelect;
+export type PantryItem = typeof pantryItems.$inferSelect;
 export type ShoppingList = typeof shoppingLists.$inferSelect;
 export type ShoppingListItem = typeof shoppingListItems.$inferSelect;
 export type SyncMutation = typeof syncMutations.$inferSelect;

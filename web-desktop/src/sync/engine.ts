@@ -67,6 +67,7 @@ const SYNC_TABLES: Readonly<Record<string, string>> = {
   receipts: "receipts",
   receipt_lines: "receipt_lines",
   purchases: "purchases",
+  pantry_items: "pantry_items",
   shopping_lists: "shopping_lists",
   shopping_list_items: "shopping_list_items",
   receipt_aliases: "receipt_aliases",
