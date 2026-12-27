@@ -1,7 +1,7 @@
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
 
-import { backupFileName, buildBackup, serializeBackup } from "./backup";
+import { backupFileName, buildBackup, parseBackup, serializeBackup, type BackupFile } from "./backup";
 import type { Db } from "./types";
 
 /**
@@ -9,6 +9,7 @@ import type { Db } from "./types";
  * directory and hand it to the system share sheet so it can leave the phone
  * (Files app, Drive, email to yourself). Cache on purpose — the share sheet
  * copies the file where the user wants it, and the stale copy is disposable.
+ * Restore picks a file back through the system picker and validates it.
  */
 export interface BackupExport {
   uri: string;
@@ -42,4 +43,15 @@ export async function exportBackup(db: Db): Promise<BackupExport> {
     tables[name] = rows.length;
   }
   return { uri: file.uri, filename, bytes: text.length, tables };
+}
+
+/** Opens the system picker and parses the chosen backup; null when canceled. */
+export async function pickBackupFile(): Promise<BackupFile | null> {
+  const picked = await File.pickFileAsync({
+    mimeTypes: ["application/json", "text/plain"],
+  });
+  if (picked.canceled) {
+    return null;
+  }
+  return parseBackup(await picked.result.text());
 }

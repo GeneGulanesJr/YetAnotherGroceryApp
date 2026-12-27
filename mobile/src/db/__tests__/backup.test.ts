@@ -1,6 +1,17 @@
-import { backupFileName, buildBackup, serializeBackup, BACKUP_FORMAT } from "../backup";
+import { eq } from "drizzle-orm";
+
+import {
+  BACKUP_FORMAT,
+  BACKUP_VERSION,
+  backupFileName,
+  buildBackup,
+  importBackup,
+  parseBackup,
+  serializeBackup,
+} from "../backup";
+import { products, syncMutations } from "../schema";
 import { addPantryLot } from "../repositories/pantry";
-import { createProduct, deleteProduct } from "../repositories/products";
+import { createProduct, deleteProduct, getProduct } from "../repositories/products";
 import { addProductToTrip, startTrip } from "../repositories/trips";
 import { createTestDb } from "../test-helpers";
 import type { Db } from "../types";
@@ -50,5 +61,99 @@ describe("offline backup", () => {
 
   it("names the file by export date", () => {
     expect(backupFileName(new Date("2026-12-27T23:59:00.000Z"))).toBe("yaga-backup-2026-12-27.json");
+  });
+
+  it("restores a backup file into an empty database", () => {
+    const milk = createProduct(db, { name: "Milk 1L" });
+    const trip = startTrip(db, { currency: "PHP" });
+    addProductToTrip(db, {
+      tripId: trip.id,
+      productId: milk.id,
+      currency: "PHP",
+      shelfPriceMinor: 10_000,
+      quantity: 2,
+    });
+    addPantryLot(db, { productId: milk.id, quantity: 1 });
+    const file = serializeBackup(buildBackup(db, new Date("2026-12-27T10:00:00.000Z")));
+
+    const target = createTestDb();
+    const result = importBackup(target, parseBackup(file));
+
+    expect(result.imported).toBeGreaterThan(0);
+    expect(result.skipped).toBe(0);
+    const restored = getProduct(target, milk.id);
+    expect(restored?.name).toBe("Milk 1L");
+    expect(restored?.createdAt).toBeInstanceOf(Date);
+    expect(result.tables.trips.imported).toBe(1);
+    expect(result.tables.purchases.imported).toBe(1);
+    expect(result.tables.pantry_items.imported).toBe(2);
+    // Restored rows are ordinary local inserts waiting for the outbox.
+    const pending = target.select().from(syncMutations).all().filter((m) => m.status === "pending");
+    expect(pending.some((m) => m.tableName === "products" && m.operation === "insert")).toBe(true);
+  });
+
+  it("keeps existing rows and skips ids already on the device", () => {
+    const milk = createProduct(db, { name: "Milk 1L" });
+    const backup = parseBackup(serializeBackup(buildBackup(db)));
+
+    const target = createTestDb();
+    expect(importBackup(target, backup).imported).toBeGreaterThan(0);
+    expect(importBackup(target, backup).imported).toBe(0);
+
+    // A local edit after the first restore survives a second restore.
+    target.update(products).set({ name: "Oat milk" }).where(eq(products.id, milk.id)).run();
+    const second = importBackup(target, backup);
+    expect(second.imported).toBe(0);
+    expect(getProduct(target, milk.id)?.name).toBe("Oat milk");
+  });
+
+  it("skips rows whose parent is missing instead of failing", () => {
+    const milk = createProduct(db, { name: "Milk 1L" });
+    const trip = startTrip(db, { currency: "PHP" });
+    addProductToTrip(db, {
+      tripId: trip.id,
+      productId: milk.id,
+      currency: "PHP",
+      shelfPriceMinor: 10_000,
+    });
+    deleteProduct(db, milk.id);
+    // The backup has no tombstones: the product is gone but its purchase and
+    // pantry lot are still live rows referencing it.
+    const backup = parseBackup(serializeBackup(buildBackup(db)));
+
+    const target = createTestDb();
+    const result = importBackup(target, backup);
+
+    expect(result.tables.products.imported).toBe(0);
+    expect(result.tables.trips.imported).toBe(1);
+    expect(result.tables.purchases.imported).toBe(0);
+    expect(result.tables.purchases.skipped).toBe(1);
+    expect(result.tables.pantry_items.skipped).toBe(1);
+  });
+
+  it("rejects files that are not a current YAGA backup", () => {
+    expect(() => parseBackup("not json")).toThrow(/not valid JSON/);
+    expect(() => parseBackup(JSON.stringify({ format: "other" }))).toThrow(/not a YAGA backup/);
+    expect(() =>
+      parseBackup(
+        JSON.stringify({
+          format: BACKUP_FORMAT,
+          version: BACKUP_VERSION + 1,
+          exportedAt: "2026-12-27T10:00:00.000Z",
+          tables: {},
+        }),
+      ),
+    ).toThrow(/newer version/);
+    const parsed = parseBackup(
+      JSON.stringify({
+        format: BACKUP_FORMAT,
+        version: BACKUP_VERSION,
+        exportedAt: "2026-12-27T10:00:00.000Z",
+        tables: { products: [{ id: "p1", name: "Milk" }], unknown_table: [{ id: "x" }] },
+      }),
+    );
+    expect(parsed.tables.products).toHaveLength(1);
+    expect(parsed.tables).not.toHaveProperty("unknown_table");
+    expect(parsed.tables.purchases).toEqual([]);
   });
 });

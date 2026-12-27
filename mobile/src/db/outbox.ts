@@ -61,6 +61,43 @@ export function trackInsert<T extends Table>(
   return saved;
 }
 
+/**
+ * Insert a row from a backup file, keeping its original id and domain values
+ * (so foreign keys between restored rows still match) while stamping fresh
+ * local sync bookkeeping and queueing an insert mutation for the outbox.
+ */
+export function trackRestoreInsert<T extends Table>(
+  db: Executor,
+  table: T,
+  values: Partial<InferInsertModel<T>> & { id: string },
+): InferSelectModel<T> {
+  const timestamp = now();
+  const input = values as Record<string, unknown> & { id: string };
+  const record = {
+    ...input,
+    createdAt: input["createdAt"] ?? timestamp,
+    updatedAt: input["updatedAt"] ?? timestamp,
+    deletedAt: null,
+    deviceId: getDeviceId(),
+    revision: 0,
+    syncStatus: "pending",
+    fieldVersionsJson: initialFieldVersions(table, timestamp),
+  } as InferInsertModel<T> & { id: string };
+
+  db.insert(table)
+    .values(record as never)
+    .run();
+
+  const saved = db
+    .select()
+    .from(table)
+    .where(eq(idColumn(table), record.id))
+    .get() as InferSelectModel<T>;
+
+  appendMutation(db, getTableName(table), record.id, "insert", null, saved);
+  return saved;
+}
+
 export function trackUpdate<T extends Table>(
   db: Executor,
   table: T,

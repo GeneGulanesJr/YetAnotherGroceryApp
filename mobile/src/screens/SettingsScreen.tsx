@@ -8,7 +8,8 @@ import { authConfigured } from "../auth/config";
 import { ScreenContainer } from "../components/ScreenContainer";
 import { Card, Chip, ListRow, PrimaryButton, Text } from "../components/ui";
 import { getDatabase } from "../db/database";
-import { exportBackup } from "../db/backup-file";
+import { importBackup, type BackupFile } from "../db/backup";
+import { exportBackup, pickBackupFile } from "../db/backup-file";
 import {
   getDefaultCurrency,
   getPendingMutationCount,
@@ -36,6 +37,7 @@ export function SettingsScreen() {
   const [currency, setCurrency] = useState(() => getDefaultCurrency(getDatabase()));
   const [pending, setPending] = useState(() => getPendingMutationCount(getDatabase()));
   const [exporting, setExporting] = useState(false);
+  const [importing, setImporting] = useState(false);
   const runExport = async () => {
     setExporting(true);
     try {
@@ -47,6 +49,40 @@ export function SettingsScreen() {
     } finally {
       setExporting(false);
     }
+  };
+  const applyImport = (backup: BackupFile) => {
+    try {
+      const result = importBackup(getDatabase(), backup);
+      setPending(getPendingMutationCount(getDatabase()));
+      const skipped = result.skipped === 0 ? "" : ` ${result.skipped} skipped.`;
+      Alert.alert("Restore complete", `${result.imported} records added.${skipped}`);
+    } catch (cause) {
+      Alert.alert("Restore failed", cause instanceof Error ? cause.message : "Could not restore the backup.");
+    }
+  };
+  const runImport = async () => {
+    setImporting(true);
+    let backup: BackupFile | null = null;
+    try {
+      backup = await pickBackupFile();
+    } catch (cause) {
+      Alert.alert("Restore failed", cause instanceof Error ? cause.message : "Could not read that file.");
+    } finally {
+      setImporting(false);
+    }
+    if (backup === null) {
+      return;
+    }
+    const total = Object.values(backup.tables).reduce((sum, rows) => sum + rows.length, 0);
+    const day = backup.exportedAt.slice(0, 10) || "unknown date";
+    Alert.alert(
+      "Restore backup?",
+      `${total} records from ${day}. Everything already on this phone is kept; matching records are skipped.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        { text: "Restore", onPress: () => applyImport(backup) },
+      ],
+    );
   };
   const syncStatus = useAppStore((state) => state.syncStatus);
   const lastSyncedAt = useAppStore((state) => state.lastSyncedAt);
@@ -119,6 +155,12 @@ export function SettingsScreen() {
           title={exporting ? "Preparing backup…" : "Export a backup"}
           detail="Save everything on this phone as a JSON file"
           onPress={() => void runExport()}
+        />
+        <ListRow
+          icon="cloud-upload-outline"
+          title={importing ? "Reading backup…" : "Restore from backup"}
+          detail="Add records from a backup file, keeping what is here"
+          onPress={() => void runImport()}
           last
         />
 
