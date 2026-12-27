@@ -26,6 +26,8 @@ declare module "fastify" {
     deviceId: string;
     /** Better Auth user id; only set when a session was required and found. */
     userId?: string;
+    /** Owning household resolved from the session ("" when the user has none yet). */
+    householdId?: string;
   }
 }
 

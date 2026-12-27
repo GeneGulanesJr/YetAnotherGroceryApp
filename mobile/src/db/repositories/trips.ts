@@ -221,9 +221,16 @@ export function setPurchaseQuantity(
 }
 
 export function removePurchase(db: Db, purchaseId: string): boolean {
-  // shortcut: the pantry lot seeded by this line stays put (undo restores the
-  // line without re-seeding, so remove + undo is pantry-neutral).
-  return trackDelete(db, purchases, purchaseId);
+  return db.transaction((tx) => {
+    const existing = tx.select().from(purchases).where(eq(purchases.id, purchaseId)).get();
+    const removed = trackDelete(tx, purchases, purchaseId);
+    if (removed && existing !== undefined) {
+      // Take back the units this line put in the pantry (never resurrects a
+      // consumed lot; a lot that hits zero is tombstoned).
+      syncPantryForPurchase(tx, { ...existing, quantity: 0 }, existing.quantity);
+    }
+    return removed;
+  });
 }
 
 /**
@@ -231,16 +238,22 @@ export function removePurchase(db: Db, purchaseId: string): boolean {
  * but sync rejects updates on a tombstone, so the row has to be inserted again.
  */
 export function restorePurchase(db: Db, purchaseId: string): Purchase | undefined {
-  const removed = db
-    .select()
-    .from(purchases)
-    .where(and(eq(purchases.id, purchaseId), isNotNull(purchases.deletedAt)))
-    .get();
-  if (removed === undefined) {
-    return undefined;
-  }
-  // shortcut: a product re-added before the undo leaves two lines, merge here if that ever bites.
-  return trackInsert(db, purchases, removed);
+  return db.transaction((tx) => {
+    const removed = tx
+      .select()
+      .from(purchases)
+      .where(and(eq(purchases.id, purchaseId), isNotNull(purchases.deletedAt)))
+      .get();
+    if (removed === undefined) {
+      return undefined;
+    }
+    // shortcut: a product re-added before the undo leaves two lines, merge here if that ever bites.
+    const restored = trackInsert(tx, purchases, removed);
+    // The remove took the units out of the old lot; the restored line (a new
+    // row id) seeds a fresh lot of its own.
+    syncPantryForPurchase(tx, restored, 0);
+    return restored;
+  });
 }
 
 export interface TripPurchaseLine

@@ -13,6 +13,7 @@ export type RootStackParamList = {
   Library: { productId?: string } | undefined;
   Settings: undefined;
   Auth: undefined;
+  Family: undefined;
   Categories: undefined;
   Inventory: undefined;
   Stores: undefined;

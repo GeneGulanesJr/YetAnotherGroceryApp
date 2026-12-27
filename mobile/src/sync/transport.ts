@@ -1,5 +1,6 @@
 import { authClient } from "../auth/client";
 import { getApiBaseUrl } from "../config";
+import { getDeviceId } from "../db/context";
 import type { SyncTransport } from "./engine";
 import type {
   PullDeltaResponse,
@@ -26,6 +27,9 @@ export function createTransport(): SyncTransport | null {
     const cookie = await authClient.getCookie();
     return {
       "Content-Type": "application/json",
+      // Sync routes identify the device on every request (the server binds it
+      // to the signed-in user's household).
+      "X-Device-Id": getDeviceId(),
       ...(cookie ? { Cookie: cookie } : {}),
     };
   };

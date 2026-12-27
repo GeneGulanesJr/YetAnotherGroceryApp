@@ -145,5 +145,34 @@ export const migrations: EmbeddedMigration[] = [
       "CREATE INDEX `pantry_items_sync_status_idx` ON `pantry_items` (`sync_status`);",
       "ALTER TABLE `products` ADD `shelf_life_days` integer;"
     ]
+  },
+  {
+    id: "0006_household_scope",
+    statements: [
+      "ALTER TABLE `categories` ADD `household_id` text;",
+      "ALTER TABLE `images` ADD `household_id` text;",
+      "ALTER TABLE `pantry_items` ADD `household_id` text;",
+      "ALTER TABLE `prices` ADD `household_id` text;",
+      "ALTER TABLE `product_barcodes` ADD `household_id` text;",
+      "ALTER TABLE `products` ADD `household_id` text;",
+      "ALTER TABLE `purchases` ADD `household_id` text;",
+      "ALTER TABLE `receipt_aliases` ADD `household_id` text;",
+      "ALTER TABLE `receipt_lines` ADD `household_id` text;",
+      "ALTER TABLE `receipts` ADD `household_id` text;",
+      "ALTER TABLE `shopping_list_items` ADD `household_id` text;",
+      "ALTER TABLE `shopping_lists` ADD `household_id` text;",
+      "ALTER TABLE `stores` ADD `household_id` text;",
+      "ALTER TABLE `trips` ADD `household_id` text;"
+    ]
+  },
+  {
+    id: "0007_price_alerts",
+    statements: [
+      "CREATE TABLE `price_alerts` (\n\t`id` text PRIMARY KEY NOT NULL,\n\t`created_at` integer NOT NULL,\n\t`updated_at` integer NOT NULL,\n\t`deleted_at` integer,\n\t`device_id` text NOT NULL,\n\t`revision` integer DEFAULT 0 NOT NULL,\n\t`sync_status` text NOT NULL,\n\t`field_versions_json` text,\n\t`household_id` text,\n\t`product_id` text NOT NULL,\n\t`currency` text NOT NULL,\n\t`target_minor` integer NOT NULL,\n\tFOREIGN KEY (`product_id`) REFERENCES `products`(`id`) ON UPDATE no action ON DELETE no action\n);",
+      "CREATE INDEX `price_alerts_product_id_idx` ON `price_alerts` (`product_id`);",
+      "CREATE INDEX `price_alerts_updated_at_idx` ON `price_alerts` (`updated_at`);",
+      "CREATE INDEX `price_alerts_deleted_at_idx` ON `price_alerts` (`deleted_at`);",
+      "CREATE INDEX `price_alerts_sync_status_idx` ON `price_alerts` (`sync_status`);"
+    ]
   }
 ];

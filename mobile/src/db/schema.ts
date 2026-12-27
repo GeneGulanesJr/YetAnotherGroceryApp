@@ -25,6 +25,8 @@ export const syncColumns = {
     .notNull()
     .$defaultFn(() => "pending"),
   fieldVersionsJson: text("field_versions_json"),
+  /** Server-owned scope key (household); read-only on the client. */
+  householdId: text("household_id"),
 };
 
 export const categories = sqliteTable(
@@ -332,6 +334,25 @@ export const pantryItems = sqliteTable(
   }),
 );
 
+export const priceAlerts = sqliteTable(
+  "price_alerts",
+  {
+    ...syncColumns,
+    productId: text("product_id")
+      .notNull()
+      .references(() => products.id),
+    currency: text("currency").notNull(),
+    /** Alert when the latest price is at or below this (minor units). */
+    targetMinor: integer("target_minor").notNull(),
+  },
+  (table) => ({
+    productIdIdx: index("price_alerts_product_id_idx").on(table.productId),
+    updatedAtIdx: index("price_alerts_updated_at_idx").on(table.updatedAt),
+    deletedAtIdx: index("price_alerts_deleted_at_idx").on(table.deletedAt),
+    syncStatusIdx: index("price_alerts_sync_status_idx").on(table.syncStatus),
+  }),
+);
+
 export const shoppingLists = sqliteTable(
   "shopping_lists",
   {
@@ -488,6 +509,7 @@ export type Receipt = typeof receipts.$inferSelect;
 export type ReceiptLine = typeof receiptLines.$inferSelect;
 export type Purchase = typeof purchases.$inferSelect;
 export type PantryItem = typeof pantryItems.$inferSelect;
+export type PriceAlert = typeof priceAlerts.$inferSelect;
 export type ShoppingList = typeof shoppingLists.$inferSelect;
 export type ShoppingListItem = typeof shoppingListItems.$inferSelect;
 export type SyncMutation = typeof syncMutations.$inferSelect;

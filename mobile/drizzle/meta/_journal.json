@@ -50,6 +50,20 @@
       "when": 1798334300281,
       "tag": "0006_fearless_maximus",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798364751640,
+      "tag": "0007_high_scream",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798364917881,
+      "tag": "0008_even_dexter_bennett",
+      "breakpoints": true
     }
   ]
 }
