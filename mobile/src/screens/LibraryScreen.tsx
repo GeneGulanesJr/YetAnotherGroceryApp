@@ -209,6 +209,18 @@ function ProductDetailModal({
 }) {
   const prices = priceHistoryForProduct(getDatabase(), detail.product.id, 10);
   const product = detail.product;
+  const [shelfLife, setShelfLife] = useState(
+    product.shelfLifeDays === null ? "" : String(product.shelfLifeDays),
+  );
+
+  // Saved on blur: new pantry lots derive their use-by date from it.
+  const saveShelfLife = () => {
+    const days = Number.parseInt(shelfLife.trim(), 10);
+    const next = Number.isFinite(days) && days > 0 ? days : null;
+    if (next !== product.shelfLifeDays) {
+      updateProduct(getDatabase(), product.id, { shelfLifeDays: next });
+    }
+  };
 
   const unitPrice =
     product.packageSize !== null
@@ -250,6 +262,19 @@ function ProductDetailModal({
         ) : null}
 
         <ProductStatsBlock productId={product.id} />
+
+        <View className="mt-6">
+          <Field label="Shelf life (days)" hint="Optional — saves when you tap away">
+            <AppTextInput
+              value={shelfLife}
+              onChangeText={setShelfLife}
+              onBlur={saveShelfLife}
+              onSubmitEditing={saveShelfLife}
+              keyboardType="number-pad"
+              placeholder="e.g. 7"
+            />
+          </Field>
+        </View>
 
         <Text variant="label" tone="secondary" className="mt-6">
           Price history

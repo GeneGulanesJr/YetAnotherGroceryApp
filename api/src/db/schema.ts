@@ -77,6 +77,7 @@ export const products = sqliteTable("products", {
   photoImageId: text("photo_image_id"),
   isFavorite: integer("is_favorite").notNull().default(0),
   archivedAt: integer("archived_at"),
+  shelfLifeDays: integer("shelf_life_days"),
 });
 
 export const productBarcodes = sqliteTable("product_barcodes", {
@@ -171,6 +172,15 @@ export const purchases = sqliteTable("purchases", {
   finalPaidAmountMinor: integer("final_paid_amount_minor"),
   taxAmountMinor: integer("tax_amount_minor"),
   priceDiscrepancyMinor: integer("price_discrepancy_minor"),
+  purchasedAt: integer("purchased_at").notNull(),
+});
+
+export const pantryItems = sqliteTable("pantry_items", {
+  ...syncColumns,
+  productId: text("product_id").notNull(),
+  purchaseId: text("purchase_id"),
+  quantity: integer("quantity").notNull().default(1),
+  expiresAt: integer("expires_at"),
   purchasedAt: integer("purchased_at").notNull(),
 });
 

@@ -1,7 +1,8 @@
 import { eq } from "drizzle-orm";
 
 import { setClockForTests, resetClockForTests } from "../db/context";
-import { products, syncConflicts, syncMutations } from "../db/schema";
+import { products, pantryItems, syncConflicts, syncMutations } from "../db/schema";
+import { addPantryLot } from "../db/repositories/pantry";
 import { createProduct, updateProduct } from "../db/repositories/products";
 import { createTestDb } from "../db/test-helpers";
 import type { Db } from "../db/types";
@@ -166,6 +167,55 @@ describe("sync engine", () => {
       field: "name",
       winningSide: "local",
     });
+  });
+
+  it("pushes pantry lots and coerces pulled use-by dates", async () => {
+    const milk = createProduct(db, { name: "Milk 1L" });
+    await runSync(db, acceptingTransport());
+    addPantryLot(db, {
+      productId: milk.id,
+      quantity: 2,
+      expiresAt: new Date(1_800_000_000_000),
+    });
+
+    const pushed = await runSync(db, acceptingTransport());
+    expect(pushed.pushed).toBe(1);
+    const pantryMutation = db
+      .select()
+      .from(syncMutations)
+      .all()
+      .find((mutation) => mutation.tableName === "pantry_items");
+    expect(pantryMutation?.operation).toBe("insert");
+    expect(pantryMutation?.status).toBe("applied");
+
+    const remote: SyncRecordDto = {
+      tableName: "pantry_items",
+      fields: {
+        id: "lot-remote",
+        createdAt: 500,
+        updatedAt: 2_000,
+        deletedAt: null,
+        deviceId: "remote-device",
+        revision: 5,
+        syncStatus: "synced",
+        fieldVersionsJson: null,
+        productId: milk.id,
+        purchaseId: null,
+        quantity: 1,
+        // Wire timestamps arrive as epoch ms and must become Dates.
+        expiresAt: 1_800_000_000_000,
+        purchasedAt: 1_790_000_000_000,
+      },
+      fieldVersions: { quantity: 2_000, expiresAt: 2_000, purchasedAt: 2_000 },
+      revision: 5,
+      deleted: false,
+    };
+    const pulled = await runSync(db, acceptingTransport([remote]));
+    expect(pulled.pulled).toBe(1);
+    const lot = db.select().from(pantryItems).where(eq(pantryItems.id, "lot-remote")).get();
+    expect(lot?.expiresAt).toEqual(new Date(1_800_000_000_000));
+    expect(lot?.purchasedAt).toEqual(new Date(1_790_000_000_000));
+    expect(lot?.quantity).toBe(1);
   });
 
   it("reports unconfigured without touching the outbox", async () => {

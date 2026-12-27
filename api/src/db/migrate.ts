@@ -99,7 +99,8 @@ const STATEMENTS: readonly string[] = [
     notes text,
     photo_image_id text,
     is_favorite integer DEFAULT 0 NOT NULL,
-    archived_at integer
+    archived_at integer,
+    shelf_life_days integer
   )`,
   `CREATE INDEX IF NOT EXISTS products_category_id_idx ON products (category_id)`,
   `CREATE INDEX IF NOT EXISTS products_name_idx ON products (name)`,
@@ -295,6 +296,31 @@ const STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS purchases_sync_status_idx ON purchases (sync_status)`,
   `CREATE INDEX IF NOT EXISTS purchases_server_seq_idx ON purchases (server_seq)`,
 
+  `CREATE TABLE IF NOT EXISTS pantry_items (
+    id text PRIMARY KEY NOT NULL,
+    created_at integer NOT NULL,
+    updated_at integer NOT NULL,
+    deleted_at integer,
+    device_id text NOT NULL,
+    revision integer DEFAULT 0 NOT NULL,
+    sync_status text NOT NULL,
+    field_versions_json text,
+    server_seq integer,
+    product_id text NOT NULL,
+    purchase_id text,
+    quantity integer DEFAULT 1 NOT NULL,
+    expires_at integer,
+    purchased_at integer NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS pantry_items_product_id_idx ON pantry_items (product_id)`,
+  `CREATE INDEX IF NOT EXISTS pantry_items_purchase_id_idx ON pantry_items (purchase_id)`,
+  `CREATE INDEX IF NOT EXISTS pantry_items_expires_at_idx ON pantry_items (expires_at)`,
+  `CREATE INDEX IF NOT EXISTS pantry_items_purchased_at_idx ON pantry_items (purchased_at)`,
+  `CREATE INDEX IF NOT EXISTS pantry_items_updated_at_idx ON pantry_items (updated_at)`,
+  `CREATE INDEX IF NOT EXISTS pantry_items_deleted_at_idx ON pantry_items (deleted_at)`,
+  `CREATE INDEX IF NOT EXISTS pantry_items_sync_status_idx ON pantry_items (sync_status)`,
+  `CREATE INDEX IF NOT EXISTS pantry_items_server_seq_idx ON pantry_items (server_seq)`,
+
   `CREATE TABLE IF NOT EXISTS shopping_lists (
     id text PRIMARY KEY NOT NULL,
     created_at integer NOT NULL,
@@ -441,6 +467,7 @@ export function migrate(db: ApiDb, nowMs: number = Date.now()): void {
   addColumnIfMissing(db, "purchases", "package_quantity", "package_quantity integer");
   addColumnIfMissing(db, "purchases", "package_size", "package_size text");
   addColumnIfMissing(db, "purchases", "unit", "unit text");
+  addColumnIfMissing(db, "products", "shelf_life_days", "shelf_life_days integer");
   db.sqlite
     .prepare(
       `INSERT INTO sync_meta (key, value, updated_at) VALUES ('server_seq', '0', ?)

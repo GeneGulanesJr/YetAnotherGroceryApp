@@ -39,6 +39,8 @@ export interface ProductInput {
   notes?: string | null;
   barcode?: string | null;
   photoImageId?: string | null;
+  /** Shelf life in days; new pantry lots derive their use-by date from it. */
+  shelfLifeDays?: number | null;
 }
 
 export interface ProductUpdate {
@@ -50,6 +52,7 @@ export interface ProductUpdate {
   unit?: string | null;
   notes?: string | null;
   isFavorite?: 0 | 1;
+  shelfLifeDays?: number | null;
 }
 
 export function createProduct(db: Db, input: ProductInput): Product {
@@ -64,6 +67,7 @@ export function createProduct(db: Db, input: ProductInput): Product {
       notes: input.notes?.trim() || null,
       photoImageId: input.photoImageId ?? null,
       isFavorite: 0,
+      shelfLifeDays: input.shelfLifeDays ?? null,
     });
     if (input.barcode !== null && input.barcode !== undefined && input.barcode !== "") {
       addBarcodeToProduct(tx, {

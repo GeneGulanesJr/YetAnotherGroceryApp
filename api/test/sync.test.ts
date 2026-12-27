@@ -473,4 +473,84 @@ describe("sync API", () => {
     expect(page.status).toBe(200);
     expect(page.body).toEqual({ records: [], nextCursor: null });
   });
+
+  it("pantry lots: insert coerces the use-by date, delete tombstones, and the next lot lands as a fresh row", async () => {
+    const db = createTestDb();
+    const app = await buildTestApp(db);
+    const expiresAtIso = "2026-03-12T00:00:00.000Z";
+
+    const insert = makeMutation({
+      tableName: "pantry_items",
+      recordId: "lot-1",
+      payload: {
+        id: "lot-1",
+        productId: "prod-1",
+        purchaseId: "pur-1",
+        quantity: 2,
+        expiresAt: expiresAtIso,
+        purchasedAt: 1_700_000_000_000,
+      },
+    });
+    const first = await push(app, [insert]);
+    const firstResult = (first.body as Extract<typeof first.body, { results?: unknown }>).results[0];
+    expect(firstResult.accepted).toBe(true);
+
+    // TIMESTAMP_FIELDS must coerce the ISO string to epoch ms on intake.
+    const row = db.sqlite
+      .prepare(`SELECT expires_at, purchased_at, quantity FROM pantry_items WHERE id = 'lot-1'`)
+      .get() as { expires_at: number; purchased_at: number; quantity: number };
+    expect(row.expires_at).toBe(Date.parse(expiresAtIso));
+    expect(row.purchased_at).toBe(1_700_000_000_000);
+    expect(row.quantity).toBe(2);
+
+    // Consuming a lot is a plain quantity update; emptying it is a delete.
+    const decrement = makeMutation({
+      id: "mut-lot-decrement",
+      tableName: "pantry_items",
+      recordId: "lot-1",
+      operation: "update",
+      changedFields: ["quantity"],
+      payload: { quantity: 1 },
+      createdAt: 5_000,
+    });
+    const emptied = makeMutation({
+      id: "mut-lot-delete",
+      tableName: "pantry_items",
+      recordId: "lot-1",
+      operation: "delete",
+      changedFields: ["deletedAt"],
+      payload: { deletedAt: 1_700_000_100_000 },
+      createdAt: 6_000,
+    });
+    const second = await push(app, [decrement, emptied]);
+    const secondResults = (second.body as Extract<typeof second.body, { results?: unknown }>)
+      .results as { mutationId: string; accepted: boolean }[];
+    expect(secondResults.every((result) => result.accepted)).toBe(true);
+
+    // Re-adding after a wipe is a new row, never a resurrected tombstone.
+    const fresh = makeMutation({
+      tableName: "pantry_items",
+      recordId: "lot-2",
+      payload: {
+        id: "lot-2",
+        productId: "prod-1",
+        purchaseId: "pur-2",
+        quantity: 1,
+        expiresAt: null,
+        purchasedAt: 1_700_000_200_000,
+      },
+      createdAt: 7_000,
+    });
+    const third = await push(app, [fresh]);
+    const thirdResult = (third.body as Extract<typeof third.body, { results?: unknown }>).results[0];
+    expect(thirdResult.accepted).toBe(true);
+
+    const records = (await pullEverything(app)).filter(
+      (record) => record.tableName === "pantry_items",
+    );
+    expect(records.map((record) => record.fields["id"]).sort()).toEqual(["lot-1", "lot-2"]);
+    expect(records.find((record) => record.fields["id"] === "lot-1")?.deleted).toBe(true);
+    expect(records.find((record) => record.fields["id"] === "lot-2")?.fields["expiresAt"]).toBeNull();
+    await app.close();
+  });
 });
