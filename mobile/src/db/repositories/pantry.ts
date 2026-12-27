@@ -2,6 +2,7 @@ import { and, asc, count, eq, isNull, sql } from "drizzle-orm";
 import {
   pantryItems,
   products,
+  purchases,
   type PantryItem,
   type Purchase,
 } from "../schema";
@@ -217,6 +218,71 @@ export function listPantry(db: Db): PantryLine[] {
       expiresAt: row.expiresAt === null ? null : new Date(Number(row.expiresAt)),
       lotCount: Number(row.lotCount),
     }));
+}
+
+export interface RestockSuggestion {
+  productId: string;
+  productName: string;
+  /** Mean gap between purchases, in days. */
+  cadenceDays: number;
+  daysSinceLast: number;
+  overdue: boolean;
+}
+
+/**
+ * Personalized recommendations (specs.md "Personalized recommendations"):
+ * products bought often enough to have a rhythm, most overdue first, and only
+ * those with nothing left in the pantry.
+ */
+export function dueForRestock(db: Db, limit = 5): RestockSuggestion[] {
+  const rows = db
+    .select({
+      productId: purchases.productId,
+      productName: products.name,
+      purchaseCount: count(),
+      firstAt: sql<number>`min(${purchases.purchasedAt})`,
+      lastAt: sql<number>`max(${purchases.purchasedAt})`,
+    })
+    .from(purchases)
+    .innerJoin(products, eq(products.id, purchases.productId))
+    .where(isNull(purchases.deletedAt))
+    .groupBy(purchases.productId, products.name)
+    .having(sql`count(*) >= 2`)
+    .all();
+
+  const inPantry = new Set(pantryLotsFefo(db).map((lot) => lot.productId));
+  const nowMs = now().getTime();
+  const suggestions: RestockSuggestion[] = [];
+  for (const row of rows) {
+    if (inPantry.has(row.productId)) {
+      continue;
+    }
+    const purchasesCount = Number(row.purchaseCount);
+    const first = Number(row.firstAt);
+    const last = Number(row.lastAt);
+    const cadenceMs = (last - first) / (purchasesCount - 1);
+    if (cadenceMs <= 0) {
+      continue;
+    }
+    const cadenceDays = Math.round(cadenceMs / DAY_MS);
+    if (cadenceDays < 1) {
+      continue; // Same-day repeats are one shopping run, not a rhythm.
+    }
+    const daysSinceLast = Math.floor((nowMs - last) / DAY_MS);
+    if (daysSinceLast < cadenceDays) {
+      continue;
+    }
+    suggestions.push({
+      productId: row.productId,
+      productName: row.productName,
+      cadenceDays,
+      daysSinceLast,
+      overdue: true,
+    });
+  }
+  return suggestions
+    .sort((a, b) => b.daysSinceLast - b.cadenceDays - (a.daysSinceLast - a.cadenceDays))
+    .slice(0, limit);
 }
 
 /** Expiry a new lot gets on its own: purchasedAt + the product's shelf life. */

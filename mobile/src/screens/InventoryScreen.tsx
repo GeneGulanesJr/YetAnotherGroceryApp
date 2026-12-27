@@ -17,12 +17,14 @@ import { getDatabase } from "../db/database";
 import {
   addPantryLot,
   consumePantryProduct,
+  dueForRestock,
   listPantry,
   pantryLotsFefo,
   removePantryLot,
   setPantryLotExpiry,
   setPantryLotQuantity,
   type PantryLine,
+  type RestockSuggestion,
 } from "../db/repositories/pantry";
 import { searchProducts } from "../db/repositories/products";
 import type { PantryItem } from "../db/schema";
@@ -37,10 +39,14 @@ import { useTokens } from "../theme/tokens";
  */
 export function InventoryScreen() {
   const [lines, setLines] = useState<PantryLine[]>(() => listPantry(getDatabase()));
+  const [restock, setRestock] = useState<RestockSuggestion[]>(() => dueForRestock(getDatabase()));
   const [sheet, setSheet] = useState<SheetState | null>(null);
   const t = useTokens();
 
-  const refresh = useCallback(() => setLines(listPantry(getDatabase())), []);
+  const refresh = useCallback(() => {
+    setLines(listPantry(getDatabase()));
+    setRestock(dueForRestock(getDatabase()));
+  }, []);
   useFocusEffect(refresh);
 
   const consume = (productId: string) => {
@@ -105,6 +111,22 @@ export function InventoryScreen() {
         <View className="mt-4">
           <PrimaryButton label="Add to pantry" icon="add" onPress={() => setSheet({ mode: "pick" })} />
         </View>
+
+        {restock.length > 0 ? (
+          <View className="mt-8">
+            <Text variant="label" tone="secondary" className="mb-1">
+              Probably time to buy
+            </Text>
+            {restock.map((item) => (
+              <View key={item.productId} className="flex-row items-baseline justify-between gap-3 py-2">
+                <Text className="flex-1 font-semibold">{item.productName}</Text>
+                <Text variant="meta" tone="meta">
+                  {`about every ${item.cadenceDays}d · ${item.daysSinceLast}d ago`}
+                </Text>
+              </View>
+            ))}
+          </View>
+        ) : null}
       </ScrollView>
 
       {sheet !== null ? (

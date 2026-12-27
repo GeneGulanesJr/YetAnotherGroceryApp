@@ -225,6 +225,40 @@ export interface DataSource {
   getSavingsSummary(filters?: AnalyticsFilters): Promise<SavingsSummary[]>;
   /** What is at home now: pantry quantity per product, soonest use-by first. */
   getPantry(): Promise<PantryRow[]>;
+  /** Next month's projected spend per currency, with the history it came from. */
+  getSpendingForecast(): Promise<SpendingForecast[]>;
+  /** Products whose usual buying rhythm says they are due (specs.md recommendations). */
+  getRecommendations(): Promise<RecommendationRow[]>;
+  /** Saved price alerts evaluated against the latest observed price. */
+  getPriceAlerts(): Promise<PriceAlertEvaluation[]>;
+}
+
+/** Next-month projection from the monthly spending series. */
+export interface SpendingForecast {
+  currency: string;
+  history: SpendingPoint[];
+  nextMonthMinor: number | null;
+  trendPerMonthMinor: number | null;
+}
+
+/** A product bought often enough to have a cadence. */
+export interface RecommendationRow {
+  productId: string;
+  productName: string | null;
+  cadenceDays: number;
+  lastPurchasedAt: number;
+  daysSinceLast: number;
+  overdue: boolean;
+}
+
+/** A saved price alert with its latest observed price. */
+export interface PriceAlertEvaluation {
+  productId: string;
+  productName: string;
+  currency: string;
+  targetMinor: number;
+  latestMinor: number;
+  triggered: boolean;
 }
 
 /** One pantry line: SUM(quantity) across live lots. */
@@ -284,6 +318,15 @@ export class PlaceholderDataSource implements DataSource {
     return [];
   }
   async getPantry(): Promise<PantryRow[]> {
+    return [];
+  }
+  async getSpendingForecast(): Promise<SpendingForecast[]> {
+    return [];
+  }
+  async getRecommendations(): Promise<RecommendationRow[]> {
+    return [];
+  }
+  async getPriceAlerts(): Promise<PriceAlertEvaluation[]> {
     return [];
   }
 }
@@ -371,6 +414,15 @@ export class ApiDataSource implements DataSource {
   }
   getPantry(): Promise<PantryRow[]> {
     return this.getJson<PantryRow[]>("/analytics/pantry");
+  }
+  getSpendingForecast(): Promise<SpendingForecast[]> {
+    return this.getJson<SpendingForecast[]>("/analytics/forecast");
+  }
+  getRecommendations(): Promise<RecommendationRow[]> {
+    return this.getJson<RecommendationRow[]>("/analytics/recommendations");
+  }
+  getPriceAlerts(): Promise<PriceAlertEvaluation[]> {
+    return this.getJson<PriceAlertEvaluation[]>("/analytics/price-alerts");
   }
 }
 
@@ -512,6 +564,25 @@ function monthExpr(filters: AnalyticsFilters, column = "p.purchased_at"): string
   return `strftime('%Y-%m', ${column} / 1000 + ${Math.round(filters.tzOffsetMinutes ?? 0) * 60}, 'unixepoch')`;
 }
 
+/** Least-squares fit over evenly spaced monthly totals; needs 3+ points. */
+function projectNextMonth(values: number[]): { slope: number; next: number } | null {
+  if (values.length < 3) {
+    return null;
+  }
+  const n = values.length;
+  const meanX = (n - 1) / 2;
+  const meanY = values.reduce((sum, value) => sum + value, 0) / n;
+  let numerator = 0;
+  let denominator = 0;
+  for (let x = 0; x < n; x++) {
+    numerator += (x - meanX) * (values[x] - meanY);
+    denominator += (x - meanX) ** 2;
+  }
+  const slope = denominator === 0 ? 0 : numerator / denominator;
+  const intercept = meanY - slope * meanX;
+  return { slope: Math.round(slope), next: Math.max(0, Math.round(intercept + slope * n)) };
+}
+
 /** Purchases whose receipt price disagreed with the shelf price. */
 function discrepancyWhere(filters: AnalyticsFilters): { sql: string; params: unknown[] } {
   const base = purchasesWhere(filters);
@@ -566,6 +637,106 @@ export class DesktopSqliteDataSource implements DataSource {
       totalQuantity: Number(row.total_quantity),
       expiresAt: row.expires_at === null || row.expires_at === undefined ? null : Number(row.expires_at),
       lotCount: Number(row.lot_count),
+    }));
+  }
+
+  async getSpendingForecast(): Promise<SpendingForecast[]> {
+    const series = await this.getSpendingSeries("month", {});
+    const byCurrency = new Map<string, SpendingPoint[]>();
+    for (const point of series) {
+      const list = byCurrency.get(point.currency) ?? [];
+      list.push(point);
+      byCurrency.set(point.currency, list);
+    }
+    const out: SpendingForecast[] = [];
+    for (const [currency, points] of byCurrency) {
+      const history = points.slice(-6).sort((a, b) => a.date.localeCompare(b.date));
+      const projection = projectNextMonth(history.map((point) => point.amountMinor));
+      out.push({
+        currency,
+        history,
+        nextMonthMinor: projection?.next ?? null,
+        trendPerMonthMinor: projection?.slope ?? null,
+      });
+    }
+    return out.sort((a, b) => a.currency.localeCompare(b.currency));
+  }
+
+  async getRecommendations(): Promise<RecommendationRow[]> {
+    const rows = await this.executor.select<{
+      product_id: string;
+      product_name: string | null;
+      purchase_count: number;
+      first_at: number;
+      last_at: number;
+    }>(
+      `SELECT p.product_id AS product_id,
+              pr.name AS product_name,
+              COUNT(*) AS purchase_count,
+              MIN(p.purchased_at) AS first_at,
+              MAX(p.purchased_at) AS last_at
+       FROM purchases p
+       LEFT JOIN products pr ON pr.id = p.product_id
+       WHERE p.deleted_at IS NULL
+       GROUP BY p.product_id, pr.name
+       HAVING COUNT(*) >= 2`,
+    );
+    const nowMs = Date.now();
+    const out: RecommendationRow[] = [];
+    for (const row of rows) {
+      const count = Number(row.purchase_count);
+      const first = Number(row.first_at);
+      const last = Number(row.last_at);
+      const cadenceMs = (last - first) / (count - 1);
+      if (cadenceMs <= 0) {
+        continue;
+      }
+      const cadenceDays = Math.round(cadenceMs / (24 * 60 * 60 * 1000));
+      if (cadenceDays < 1) {
+        continue; // Same-day repeats are one shopping run, not a rhythm.
+      }
+      const daysSinceLast = Math.floor((nowMs - last) / (24 * 60 * 60 * 1000));
+      out.push({
+        productId: row.product_id,
+        productName: row.product_name ?? null,
+        cadenceDays,
+        lastPurchasedAt: last,
+        daysSinceLast,
+        overdue: daysSinceLast >= cadenceDays,
+      });
+    }
+    return out.sort((a, b) => b.daysSinceLast - b.cadenceDays - (a.daysSinceLast - a.cadenceDays));
+  }
+
+  async getPriceAlerts(): Promise<PriceAlertEvaluation[]> {
+    const rows = await this.executor.select<{
+      product_id: string;
+      product_name: string | null;
+      currency: string;
+      target_minor: number;
+      latest_minor: number | null;
+    }>(
+      `SELECT a.product_id AS product_id,
+              pr.name AS product_name,
+              a.currency AS currency,
+              a.target_minor AS target_minor,
+              (
+                SELECT p.regular_price_minor FROM prices p
+                WHERE p.product_id = a.product_id AND p.currency = a.currency AND p.deleted_at IS NULL
+                ORDER BY p.captured_at DESC, p.id DESC LIMIT 1
+              ) AS latest_minor
+       FROM price_alerts a
+       LEFT JOIN products pr ON pr.id = a.product_id
+       WHERE a.deleted_at IS NULL
+       ORDER BY pr.name, a.product_id`,
+    );
+    return rows.map((row) => ({
+      productId: row.product_id,
+      productName: row.product_name ?? row.product_id,
+      currency: row.currency,
+      targetMinor: Number(row.target_minor),
+      latestMinor: row.latest_minor === null || row.latest_minor === undefined ? -1 : Number(row.latest_minor),
+      triggered: row.latest_minor !== null && row.latest_minor !== undefined && Number(row.latest_minor) <= Number(row.target_minor),
     }));
   }
 

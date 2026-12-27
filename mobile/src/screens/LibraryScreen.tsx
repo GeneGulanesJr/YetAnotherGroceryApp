@@ -27,9 +27,11 @@ import {
 } from "../db/repositories/products";
 import { priceHistoryForProduct, getProductPriceStats } from "../db/repositories/prices";
 import { getProductPurchaseStats } from "../db/repositories/products";
+import { getPriceAlert, removePriceAlert, setPriceAlert } from "../db/repositories/alerts";
+import { getDefaultCurrency } from "../db/repositories/meta";
 import type { RootStackParamList } from "../navigation/types";
 import { useTokens } from "../theme/tokens";
-import { formatMoney } from "../utils/money";
+import { formatMoney, parseMoney } from "../utils/money";
 import { isProbablyBarcode } from "../utils/barcode";
 import { unitPriceBaseLabel, unitPriceMinor } from "../utils/units";
 
@@ -233,6 +235,29 @@ function ProductDetailModal({
     [productId, currentShelfLifeDays],
   );
 
+  const alertCurrency = getDefaultCurrency(getDatabase());
+  const alert = getPriceAlert(getDatabase(), product.id, alertCurrency);
+  const [alertTarget, setAlertTarget] = useState(
+    alert === undefined ? "" : (alert.targetMinor / 100).toFixed(2),
+  );
+  const persistAlert = (value: string) => {
+    const trimmed = value.trim();
+    if (trimmed === "") {
+      if (alert !== undefined) {
+        removePriceAlert(getDatabase(), alert.id);
+      }
+      return;
+    }
+    const { amountMinor } = parseMoney(trimmed, alertCurrency);
+    if (amountMinor > 0) {
+      setPriceAlert(getDatabase(), {
+        productId: product.id,
+        currency: alertCurrency,
+        targetMinor: amountMinor,
+      });
+    }
+  };
+
   const unitPrice =
     product.packageSize !== null
       ? unitPriceMinor(
@@ -283,6 +308,16 @@ function ProductDetailModal({
               onSubmitEditing={() => persistShelfLife(shelfLife, product.id, product.shelfLifeDays)}
               keyboardType="number-pad"
               placeholder="e.g. 7"
+            />
+          </Field>
+          <Field label="Price alert" hint="Optional — tell me when it drops to this price">
+            <AppTextInput
+              value={alertTarget}
+              onChangeText={setAlertTarget}
+              onBlur={() => persistAlert(alertTarget)}
+              onSubmitEditing={() => persistAlert(alertTarget)}
+              keyboardType="decimal-pad"
+              placeholder={`e.g. ${formatMoney({ amountMinor: detail.lastPrice?.regularPriceMinor ?? 0, currency: alertCurrency })}`}
             />
           </Field>
         </View>
