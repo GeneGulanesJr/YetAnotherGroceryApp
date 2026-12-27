@@ -1,8 +1,9 @@
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Alert, FlatList, Image, Pressable, ScrollView, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect, useIsFocused } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useHardwareBack } from "../components/camera";
@@ -41,6 +42,8 @@ import {
   getTripSummary,
   listTrips,
   removePurchase,
+  reopenTrip,
+  restorePurchase,
   setPurchaseQuantity,
   setTripBudget,
   startTrip,
@@ -111,6 +114,8 @@ export function ShoppingScreen({ navigation }: { navigation: ShoppingNavigation 
   const [sheetLineId, setSheetLineId] = useState<string | null>(null);
   const [allItemsOpen, setAllItemsOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
+  /** The last line change, so an accidental tap can be taken back. */
+  const [undo, setUndo] = useState<{ label: string; apply: () => void } | null>(null);
   const [summary, setSummary] = useState<{
     items: number;
     totalMinor: number;
@@ -126,6 +131,40 @@ export function ShoppingScreen({ navigation }: { navigation: ShoppingNavigation 
   // Stable identity or useFocusEffect re-runs every render (update loop).
   const refresh = useCallback(() => setView(loadView()), []);
   useFocusEffect(refresh);
+
+  useEffect(() => {
+    if (undo === null) {
+      return;
+    }
+    const timer = setTimeout(() => setUndo(null), 6000);
+    return () => clearTimeout(timer);
+  }, [undo]);
+
+  const offerUndo = (label: string, apply: () => void) => setUndo({ label, apply });
+
+  const removeLine = (line: TripPurchaseLine) => {
+    void Haptics.selectionAsync();
+    removePurchase(getDatabase(), line.id);
+    refresh();
+    offerUndo(`Removed ${line.productName}`, () => {
+      restorePurchase(getDatabase(), line.id);
+      refresh();
+    });
+  };
+
+  const setQuantity = (line: TripPurchaseLine, quantity: number) => {
+    if (quantity <= 0) {
+      removeLine(line);
+      return;
+    }
+    void Haptics.selectionAsync();
+    setPurchaseQuantity(getDatabase(), line.id, quantity);
+    refresh();
+    offerUndo(`${line.productName} \u00d7${quantity}`, () => {
+      setPurchaseQuantity(getDatabase(), line.id, line.quantity);
+      refresh();
+    });
+  };
 
   const activeShown = showActive && view.trip !== null && summary === null;
   // Only while Home is on screen: a stack page pushed on top (Lists, Library) owns back then.
@@ -162,10 +201,26 @@ export function ShoppingScreen({ navigation }: { navigation: ShoppingNavigation 
     if (view.trip === null) {
       return;
     }
-    cancelTrip(getDatabase(), view.trip.id);
+    const tripId = view.trip.id;
+    cancelTrip(getDatabase(), tripId);
     setShowActive(false);
     refresh();
+    offerUndo("Run cancelled", () => {
+      reopenTrip(getDatabase(), tripId);
+      refresh();
+    });
   };
+
+  const undoBar =
+    undo === null ? null : (
+      <UndoBar
+        label={undo.label}
+        onUndo={() => {
+          setUndo(null);
+          undo.apply();
+        }}
+      />
+    );
 
   if (summary !== null) {
     const status = summary.budgetMinor === null ? null : budgetStatus(summary.budgetMinor, summary.totalMinor);
@@ -237,6 +292,8 @@ export function ShoppingScreen({ navigation }: { navigation: ShoppingNavigation 
             <IconButton icon="ellipsis-horizontal" label="Run menu" onPress={() => setMenuOpen(true)} />
           </View>
 
+          {undoBar}
+
           <BudgetHero
             budgetMinor={trip.budgetMinor}
             spentMinor={view.totalMinor}
@@ -304,11 +361,19 @@ export function ShoppingScreen({ navigation }: { navigation: ShoppingNavigation 
         ) : null}
 
         {sheetLine !== undefined ? (
-          <ItemSheet line={sheetLine} onClose={() => setSheetLineId(null)} onChanged={refresh} />
+          <ItemSheet
+            line={sheetLine}
+            onClose={() => setSheetLineId(null)}
+            onQuantity={setQuantity}
+            onRemove={(line) => {
+              removeLine(line);
+              setSheetLineId(null);
+            }}
+          />
         ) : null}
 
         {allItemsOpen ? (
-          <AllItemsModal lines={view.lines} onClose={() => setAllItemsOpen(false)} onChanged={refresh} />
+          <AllItemsModal lines={view.lines} onClose={() => setAllItemsOpen(false)} onQuantity={setQuantity} onRemove={removeLine} />
         ) : null}
 
         {budgetOpen ? (
@@ -336,6 +401,7 @@ export function ShoppingScreen({ navigation }: { navigation: ShoppingNavigation 
         contentContainerClassName="px-5 pb-32 pt-2 flex-grow"
         ListHeaderComponent={
           <View className="mb-1">
+            {undoBar}
             {view.trip !== null ? (
               <ActiveRunCard
                 view={view}
@@ -361,15 +427,16 @@ export function ShoppingScreen({ navigation }: { navigation: ShoppingNavigation 
 
       <SnapFab onPress={() => navigation.navigate("SnapItem")} />
 
-      <StartTripModal
-        visible={startOpen}
-        onClose={() => setStartOpen(false)}
-        onStarted={() => {
-          setStartOpen(false);
-          refresh();
-          setShowActive(true);
-        }}
-      />
+      {startOpen ? (
+        <StartTripModal
+          onClose={() => setStartOpen(false)}
+          onStarted={() => {
+            setStartOpen(false);
+            refresh();
+            setShowActive(true);
+          }}
+        />
+      ) : null}
 
       {openRun !== null ? <TripDetailModal trip={openRun} onClose={() => setOpenRun(null)} /> : null}
     </ScreenContainer>
@@ -758,21 +825,36 @@ function TextButton({ label, tone, onPress }: { label: string; tone?: "caution";
   );
 }
 
-function changeQuantity(line: TripPurchaseLine, quantity: number, onChanged: () => void) {
-  // Zero removes the line (setPurchaseQuantity).
-  setPurchaseQuantity(getDatabase(), line.id, quantity);
-  onChanged();
+/** One line of "what just happened" plus the way back. Hides itself after a few seconds. */
+function UndoBar({ label, onUndo }: { label: string; onUndo: () => void }) {
+  return (
+    <View
+      accessibilityLiveRegion="polite"
+      className="mb-2 min-h-12 flex-row items-center justify-between gap-3 rounded-xl border-2 border-outline bg-card px-4"
+    >
+      <Text className="flex-1 font-semibold" numberOfLines={1}>
+        {label}
+      </Text>
+      <Pressable onPress={onUndo} accessibilityRole="button" accessibilityLabel={`Undo, ${label}`} className="min-h-12 justify-center pl-2">
+        <Text tone="brand" className="font-extrabold">
+          Undo
+        </Text>
+      </Pressable>
+    </View>
+  );
 }
 
 /** Bottom sheet for one cart sticker: quantity −/+ and remove. Hardware back closes it. */
 function ItemSheet({
   line,
   onClose,
-  onChanged,
+  onQuantity,
+  onRemove,
 }: {
   line: TripPurchaseLine;
   onClose: () => void;
-  onChanged: () => void;
+  onQuantity: (line: TripPurchaseLine, quantity: number) => void;
+  onRemove: (line: TripPurchaseLine) => void;
 }) {
   const money = (amountMinor: number) => formatMoney({ amountMinor, currency: line.currency });
   return (
@@ -794,7 +876,7 @@ function ItemSheet({
           <QtyButton
             icon="remove"
             label={`One less ${line.productName}`}
-            onPress={() => changeQuantity(line, line.quantity - 1, onChanged)}
+            onPress={() => onQuantity(line, line.quantity - 1)}
           />
           <Text variant="display" accessibilityLabel={`Quantity ${line.quantity}`}>
             {line.quantity}
@@ -802,7 +884,7 @@ function ItemSheet({
           <QtyButton
             icon="add"
             label={`One more ${line.productName}`}
-            onPress={() => changeQuantity(line, line.quantity + 1, onChanged)}
+            onPress={() => onQuantity(line, line.quantity + 1)}
           />
         </View>
         <View className="mt-4 gap-3">
@@ -810,11 +892,7 @@ function ItemSheet({
             label="Remove from run"
             icon="trash-outline"
             variant="danger"
-            onPress={() => {
-              removePurchase(getDatabase(), line.id);
-              onChanged();
-              onClose();
-            }}
+            onPress={() => onRemove(line)}
           />
           <PrimaryButton label="Done" variant="secondary" onPress={onClose} />
         </View>
@@ -871,11 +949,13 @@ function RunMenu({
 function AllItemsModal({
   lines,
   onClose,
-  onChanged,
+  onQuantity,
+  onRemove,
 }: {
   lines: readonly TripPurchaseLine[];
   onClose: () => void;
-  onChanged: () => void;
+  onQuantity: (line: TripPurchaseLine, quantity: number) => void;
+  onRemove: (line: TripPurchaseLine) => void;
 }) {
   return (
     <FullScreenModal onClose={onClose}>
@@ -899,20 +979,17 @@ function AllItemsModal({
             <QtyButton
               icon="remove"
               label={`One less ${item.productName}`}
-              onPress={() => changeQuantity(item, item.quantity - 1, onChanged)}
+              onPress={() => onQuantity(item, item.quantity - 1)}
             />
             <QtyButton
               icon="add"
               label={`One more ${item.productName}`}
-              onPress={() => changeQuantity(item, item.quantity + 1, onChanged)}
+              onPress={() => onQuantity(item, item.quantity + 1)}
             />
             <QtyButton
               icon="trash-outline"
               label={`Remove ${item.productName}`}
-              onPress={() => {
-                removePurchase(getDatabase(), item.id);
-                onChanged();
-              }}
+              onPress={() => onRemove(item)}
             />
           </View>
         )}
@@ -964,19 +1041,26 @@ function BudgetModal({
 }
 
 function StartTripModal({
-  visible,
   onClose,
   onStarted,
 }: {
-  visible: boolean;
   onClose: () => void;
   onStarted: () => void;
 }) {
-  const [storeName, setStoreName] = useState("");
-  const [branch, setBranch] = useState("");
+  const db = getDatabase();
+  // A new run usually happens where the last one did, so start there.
+  const last = listTrips(db, { limit: 1 })[0];
+  const lastStore = last === undefined ? undefined : getTripStore(db, last);
+  const [storeName, setStoreName] = useState(lastStore?.name ?? "");
+  const [branch, setBranch] = useState(lastStore?.branch ?? "");
   const [budget, setBudget] = useState("");
-  const stores = listStores(getDatabase());
-  const currency = getDefaultCurrency(getDatabase());
+  const allStores = listStores(db);
+  // Chips put the recent store first so the prefilled one is visible and selected.
+  const stores =
+    lastStore === undefined
+      ? allStores
+      : [lastStore, ...allStores.filter((store) => store.id !== lastStore.id)];
+  const currency = getDefaultCurrency(db);
 
   const start = () => {
     const db = getDatabase();
@@ -999,7 +1083,7 @@ function StartTripModal({
   };
 
   return (
-    <FullScreenModal visible={visible} onClose={onClose}>
+    <FullScreenModal onClose={onClose}>
       <ScrollView contentContainerClassName="flex-grow justify-center px-5 py-6" keyboardShouldPersistTaps="handled">
         <Text variant="display" className="mb-6">
           New grocery run

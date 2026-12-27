@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, isNull, sql, type SQL } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, isNotNull, isNull, sql, type SQL } from "drizzle-orm";
 import {
   categories,
   imageCutouts,
@@ -72,6 +72,15 @@ export function cancelTrip(db: Db, tripId: string): Trip | undefined {
     status: "cancelled",
     endedAt: now(),
   });
+}
+
+/** Undo for cancelTrip: the run is in progress again. */
+export function reopenTrip(db: Db, tripId: string): Trip | undefined {
+  const trip = getTrip(db, tripId);
+  if (trip === undefined || trip.status !== "cancelled") {
+    return undefined;
+  }
+  return trackUpdate(db, trips, tripId, { status: "active", endedAt: null });
 }
 
 /** Sets or clears (null) the budget of an active trip. */
@@ -197,6 +206,23 @@ export function setPurchaseQuantity(
 
 export function removePurchase(db: Db, purchaseId: string): boolean {
   return trackDelete(db, purchases, purchaseId);
+}
+
+/**
+ * Undo for removePurchase: puts the line back as a fresh row. Deletes are soft,
+ * but sync rejects updates on a tombstone, so the row has to be inserted again.
+ */
+export function restorePurchase(db: Db, purchaseId: string): Purchase | undefined {
+  const removed = db
+    .select()
+    .from(purchases)
+    .where(and(eq(purchases.id, purchaseId), isNotNull(purchases.deletedAt)))
+    .get();
+  if (removed === undefined) {
+    return undefined;
+  }
+  // shortcut: a product re-added before the undo leaves two lines, merge here if that ever bites.
+  return trackInsert(db, purchases, removed);
 }
 
 export interface TripPurchaseLine
