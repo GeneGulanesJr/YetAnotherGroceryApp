@@ -10,6 +10,8 @@ import {
   getTripPurchases,
   listTrips,
   removePurchase,
+  reopenTrip,
+  restorePurchase,
   setPurchaseQuantity,
   setTripBudget,
   startTrip,
@@ -107,6 +109,33 @@ describe("shopping trips", () => {
     });
     removePurchase(db, more.purchase.id);
     expect(getTripPurchases(db, trip.id)).toHaveLength(0);
+  });
+
+  it("restores a removed line as a fresh row and reopens a cancelled run", () => {
+    const trip = startTrip(db, { currency: "PHP" });
+    const eggs = createProduct(db, { name: "Eggs" });
+    const { purchase } = addProductToTrip(db, {
+      tripId: trip.id,
+      productId: eggs.id,
+      currency: "PHP",
+      shelfPriceMinor: 8_000,
+      quantity: 2,
+    });
+    removePurchase(db, purchase.id);
+    expect(getTripPurchases(db, trip.id)).toHaveLength(0);
+
+    const restored = restorePurchase(db, purchase.id);
+    // New id: sync rejects an insert whose id the server already has.
+    expect(restored?.id).not.toBe(purchase.id);
+    expect(restored?.quantity).toBe(2);
+    expect(getTripPurchases(db, trip.id).map((line) => line.productName)).toEqual(["Eggs"]);
+    // Live rows are not restorable.
+    expect(restorePurchase(db, restored!.id)).toBeUndefined();
+
+    cancelTrip(db, trip.id);
+    expect(reopenTrip(db, trip.id)?.status).toBe("active");
+    expect(getActiveTrip(db)?.id).toBe(trip.id);
+    expect(reopenTrip(db, trip.id)).toBeUndefined();
   });
 
   it("completes a trip once and reports it in history with totals", () => {
