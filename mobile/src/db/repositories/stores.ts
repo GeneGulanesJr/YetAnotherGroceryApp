@@ -1,6 +1,7 @@
 import { asc, isNull, sql } from "drizzle-orm";
 import { stores, type Store } from "../schema";
 import { trackDelete, trackInsert, trackUpdate } from "../outbox";
+import { deleteImageRecord } from "./images";
 import type { Db } from "../types";
 
 export interface StoreInput {
@@ -67,7 +68,16 @@ export function updateStore(
   return trackUpdate(db, stores, id, patch);
 }
 
-/** Soft-deletes the store; historical rows keep referencing it (FK stays valid). */
+/** Soft-deletes the store and tombstones its logo; historical rows keep referencing the store. */
 export function deleteStore(db: Db, id: string): boolean {
-  return trackDelete(db, stores, id);
+  const store = getStore(db, id);
+  if (store === undefined) {
+    return false;
+  }
+  return db.transaction((tx) => {
+    if (store.logoImageId !== null) {
+      deleteImageRecord(tx, store.logoImageId);
+    }
+    return trackDelete(tx, stores, id);
+  });
 }

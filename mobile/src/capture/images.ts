@@ -6,9 +6,9 @@ import { sha256 } from "js-sha256";
 
 import { segmentSubjects, type CutoutSubject } from "../../modules/item-cutout";
 import { newId } from "../db/context";
-import { createImageRecord, deleteImageRecord, getImageRecord, saveImageCutout } from "../db/repositories/images";
+import { createImageRecord, deleteImageRecord, saveImageCutout } from "../db/repositories/images";
 import { eq } from "drizzle-orm";
-import { imageCutouts, type ImageRecord } from "../db/schema";
+import { imageCutouts, images, type ImageRecord } from "../db/schema";
 import type { Db } from "../db/types";
 import { pickSubject } from "./cutout";
 import type { OcrResult } from "./ocr";
@@ -176,7 +176,9 @@ export async function pickProductPhoto(): Promise<string | null> {
  * so a replaced product photo or store logo stops taking up space offline.
  */
 export function discardImage(db: Db, imageId: string): void {
-  const record = getImageRecord(db, imageId);
+  // Includes tombstoned rows: archive/delete already tombstoned the record in
+  // the repository, and this call still owns removing the files from disk.
+  const record = db.select().from(images).where(eq(images.id, imageId)).get();
   if (record === undefined) {
     return;
   }
