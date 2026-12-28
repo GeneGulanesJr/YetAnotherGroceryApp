@@ -25,6 +25,7 @@ import {
 import { now } from "../context";
 import { trackDelete, trackInsert, trackUpdate } from "../outbox";
 import { listBarcodesForProduct, addBarcodeToProduct } from "./barcodes";
+import { deleteImageRecord } from "./images";
 import { getDefaultCurrency } from "./meta";
 import { getProductPriceStats, type ProductPriceStats, type PriceStatsOptions } from "./prices";
 import type { Db } from "../types";
@@ -255,14 +256,25 @@ export function updateProduct(
 }
 
 export function archiveProduct(db: Db, id: string): Product | undefined {
-  return trackUpdate(db, products, id, { archivedAt: now() });
+  const product = getProduct(db, id);
+  if (product === undefined) {
+    return undefined;
+  }
+  return db.transaction((tx) => {
+    // An archived product retires its photo: tombstone the image row and unlink
+    // it, so the screen can drop the files (see discardImage in capture/images).
+    if (product.photoImageId !== null) {
+      deleteImageRecord(tx, product.photoImageId);
+    }
+    return trackUpdate(tx, products, id, { archivedAt: now(), photoImageId: null });
+  });
 }
 
 export function unarchiveProduct(db: Db, id: string): Product | undefined {
   return trackUpdate(db, products, id, { archivedAt: null });
 }
 
-/** Tombstones the product and its barcode rows; prices/purchases stay for history. */
+/** Tombstones the product, its barcodes and its photo; prices/purchases stay for history. */
 export function deleteProduct(db: Db, id: string): boolean {
   const product = getProduct(db, id);
   if (product === undefined) {
@@ -271,6 +283,9 @@ export function deleteProduct(db: Db, id: string): boolean {
   return db.transaction((tx) => {
     for (const barcode of listBarcodesForProduct(db, id)) {
       trackDelete(tx, productBarcodes, barcode.id);
+    }
+    if (product.photoImageId !== null) {
+      deleteImageRecord(tx, product.photoImageId);
     }
     return trackDelete(tx, products, id);
   });

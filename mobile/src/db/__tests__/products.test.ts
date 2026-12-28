@@ -8,7 +8,7 @@ import {
   searchProducts,
   updateProduct,
 } from "../repositories/products";
-import { createImageRecord } from "../repositories/images";
+import { createImageRecord, getImageRecord } from "../repositories/images";
 import { recordPrice } from "../repositories/prices";
 import { createTestDb } from "../test-helpers";
 import type { Db } from "../types";
@@ -101,5 +101,20 @@ describe("products repository", () => {
 
     const cleared = updateProduct(db, milk.id, { photoImageId: null });
     expect(cleared?.photoImageId).toBeNull();
+  });
+
+  it("retires the photo when a product is archived or deleted", () => {
+    const archivedPhoto = createImageRecord(db, { localUri: "file:///bread.jpg" });
+    const bread = createProduct(db, { name: "Bread", photoImageId: archivedPhoto.id });
+    const archived = archiveProduct(db, bread.id);
+    expect(archived?.photoImageId).toBeNull();
+    expect(getImageRecord(db, archivedPhoto.id)).toBeUndefined();
+
+    const deletedPhoto = createImageRecord(db, { localUri: "file:///milk.jpg" });
+    const milk = createProduct(db, { name: "Milk", photoImageId: deletedPhoto.id });
+    expect(deleteProduct(db, milk.id)).toBe(true);
+    expect(getImageRecord(db, deletedPhoto.id)).toBeUndefined();
+    // A second delete still reports false (already tombstoned).
+    expect(deleteProduct(db, milk.id)).toBe(false);
   });
 });

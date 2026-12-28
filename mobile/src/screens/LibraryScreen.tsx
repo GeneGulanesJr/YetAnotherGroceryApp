@@ -421,7 +421,12 @@ function ProductDetailModal({
                 icon="archive-outline"
                 variant="danger"
                 onPress={() => {
+                  const photoImageId = product.photoImageId;
                   archiveProduct(getDatabase(), product.id);
+                  // The repository tombstoned the photo row; drop its files too.
+                  if (photoImageId !== null) {
+                    discardImage(getDatabase(), photoImageId);
+                  }
                   onClose();
                 }}
               />
