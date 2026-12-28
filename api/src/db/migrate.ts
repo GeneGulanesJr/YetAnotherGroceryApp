@@ -407,6 +407,29 @@ const STATEMENTS: readonly string[] = [
   `CREATE INDEX IF NOT EXISTS shopping_list_items_sync_status_idx ON shopping_list_items (sync_status)`,
   `CREATE INDEX IF NOT EXISTS shopping_list_items_server_seq_idx ON shopping_list_items (server_seq)`,
 
+  `CREATE TABLE IF NOT EXISTS receipt_aliases (
+    id text PRIMARY KEY NOT NULL,
+    created_at integer NOT NULL,
+    updated_at integer NOT NULL,
+    deleted_at integer,
+    device_id text NOT NULL,
+    revision integer DEFAULT 0 NOT NULL,
+    sync_status text NOT NULL,
+    field_versions_json text,
+    server_seq integer,
+    household_id text,
+    store_id text,
+    alias text NOT NULL,
+    product_id text NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS receipt_aliases_alias_idx ON receipt_aliases (alias)`,
+  `CREATE INDEX IF NOT EXISTS receipt_aliases_store_id_idx ON receipt_aliases (store_id)`,
+  `CREATE INDEX IF NOT EXISTS receipt_aliases_product_id_idx ON receipt_aliases (product_id)`,
+  `CREATE INDEX IF NOT EXISTS receipt_aliases_updated_at_idx ON receipt_aliases (updated_at)`,
+  `CREATE INDEX IF NOT EXISTS receipt_aliases_deleted_at_idx ON receipt_aliases (deleted_at)`,
+  `CREATE INDEX IF NOT EXISTS receipt_aliases_sync_status_idx ON receipt_aliases (sync_status)`,
+  `CREATE INDEX IF NOT EXISTS receipt_aliases_server_seq_idx ON receipt_aliases (server_seq)`,
+
   // -- server-only tables ---------------------------------------------------
   `CREATE TABLE IF NOT EXISTS sync_meta (
     key text PRIMARY KEY NOT NULL,
