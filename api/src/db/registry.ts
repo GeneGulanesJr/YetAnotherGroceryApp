@@ -78,6 +78,7 @@ export const SYNC_TABLES: Readonly<Record<string, SyncTableSpec>> = Object.fromE
       ["price_alerts", schema.priceAlerts],
       ["shopping_lists", schema.shoppingLists],
       ["shopping_list_items", schema.shoppingListItems],
+      ["receipt_aliases", schema.receiptAliases],
     ] as const
   ).map(([name, table]) => [name, buildSpec(name, table)]),
 );

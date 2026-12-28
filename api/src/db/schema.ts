@@ -216,6 +216,14 @@ export const shoppingListItems = sqliteTable("shopping_list_items", {
   estimatedPriceMinor: integer("estimated_price_minor"),
 });
 
+/** Learned receipt-line aliases (store-specific or global when storeId is null). */
+export const receiptAliases = sqliteTable("receipt_aliases", {
+  ...syncColumns,
+  storeId: text("store_id"),
+  alias: text("alias").notNull(),
+  productId: text("product_id").notNull(),
+});
+
 // ---------------------------------------------------------------------------
 // Server-only tables
 // ---------------------------------------------------------------------------
