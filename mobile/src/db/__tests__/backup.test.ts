@@ -40,7 +40,8 @@ describe("offline backup", () => {
     const backup = buildBackup(db, new Date("2026-12-27T10:00:00.000Z"));
 
     expect(backup.format).toBe(BACKUP_FORMAT);
-    expect(backup.version).toBe(1);
+    expect(backup.version).toBe(2);
+    expect(backup.files).toEqual({}); // file bytes are attached by the fs layer
     expect(backup.exportedAt).toBe("2026-12-27T10:00:00.000Z");
     expect(backup.tables.products.map((row) => row.name)).toEqual(["Milk 1L"]); // Salt is deleted
     expect(backup.tables.purchases).toHaveLength(1);
@@ -57,6 +58,39 @@ describe("offline backup", () => {
     const text = serializeBackup(buildBackup(db));
     const parsed = JSON.parse(text) as { tables: { products: { name: string }[] } };
     expect(parsed.tables.products[0].name).toBe("Milk 1L");
+  });
+
+  it("keeps embedded photo bytes and drops malformed file entries", () => {
+    const withFiles = {
+      format: BACKUP_FORMAT,
+      version: BACKUP_VERSION,
+      exportedAt: "2026-12-27T10:00:00.000Z",
+      tables: {},
+      files: {
+        img1: { local: "AAAA", thumbnail: "BBBB" },
+        img2: { local: "CCCC", thumbnail: 42 },
+        img3: { local: "" },
+        img4: "not an object",
+      },
+    };
+    const parsed = parseBackup(JSON.stringify(withFiles));
+    expect(parsed.files.img1).toEqual({ local: "AAAA", thumbnail: "BBBB" });
+    expect(parsed.files.img2).toEqual({ local: "CCCC" });
+    expect(parsed.files).not.toHaveProperty("img3");
+    expect(parsed.files).not.toHaveProperty("img4");
+  });
+
+  it("still reads version 1 backups that carry no photo bytes", () => {
+    const parsed = parseBackup(
+      JSON.stringify({
+        format: BACKUP_FORMAT,
+        version: 1,
+        exportedAt: "2026-12-27T10:00:00.000Z",
+        tables: { products: [{ id: "p1", name: "Milk" }] },
+      }),
+    );
+    expect(parsed.files).toEqual({});
+    expect(parsed.tables.products).toHaveLength(1);
   });
 
   it("names the file by export date", () => {
