@@ -8,8 +8,8 @@ import { authConfigured } from "../auth/config";
 import { ScreenContainer } from "../components/ScreenContainer";
 import { Card, Chip, ListRow, PrimaryButton, Text } from "../components/ui";
 import { getDatabase } from "../db/database";
-import { importBackup, type BackupFile } from "../db/backup";
-import { exportBackup, pickBackupFile } from "../db/backup-file";
+import type { BackupFile } from "../db/backup";
+import { exportBackup, pickBackupFile, restoreBackup } from "../db/backup-file";
 import {
   getDefaultCurrency,
   getPendingMutationCount,
@@ -43,19 +43,21 @@ export function SettingsScreen() {
     try {
       const result = await exportBackup(getDatabase());
       const total = Object.values(result.tables).reduce((sum, count) => sum + count, 0);
-      Alert.alert("Backup ready", `${result.filename} — ${total} records.`);
+      const photos = result.photos === 0 ? "" : `, ${result.photos} photos`;
+      Alert.alert("Backup ready", `${result.filename} — ${total} records${photos}.`);
     } catch (cause) {
       Alert.alert("Backup failed", cause instanceof Error ? cause.message : "Could not write the backup.");
     } finally {
       setExporting(false);
     }
   };
-  const applyImport = (backup: BackupFile) => {
+  const applyImport = async (backup: BackupFile) => {
     try {
-      const result = importBackup(getDatabase(), backup);
+      const result = await restoreBackup(getDatabase(), backup);
       setPending(getPendingMutationCount(getDatabase()));
       const skipped = result.skipped === 0 ? "" : ` ${result.skipped} skipped.`;
-      Alert.alert("Restore complete", `${result.imported} records added.${skipped}`);
+      const photos = result.photos === 0 ? "" : ` ${result.photos} photos restored.`;
+      Alert.alert("Restore complete", `${result.imported} records added.${photos}${skipped}`);
     } catch (cause) {
       Alert.alert("Restore failed", cause instanceof Error ? cause.message : "Could not restore the backup.");
     }
@@ -74,10 +76,12 @@ export function SettingsScreen() {
       return;
     }
     const total = Object.values(backup.tables).reduce((sum, rows) => sum + rows.length, 0);
+    const photos = Object.keys(backup.files).length;
+    const photoText = photos === 0 ? "" : ` and ${photos} photos`;
     const day = backup.exportedAt.slice(0, 10) || "unknown date";
     Alert.alert(
       "Restore backup?",
-      `${total} records from ${day}. Everything already on this phone is kept; matching records are skipped.`,
+      `${total} records${photoText} from ${day}. Everything already on this phone is kept; matching records are skipped.`,
       [
         { text: "Cancel", style: "cancel" },
         { text: "Restore", onPress: () => applyImport(backup) },

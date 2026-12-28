@@ -8,8 +8,11 @@ import type { Db } from "./types";
  * keep or send somewhere. Sync is optional in this app, so this file is the
  * only way history leaves the device.
  *
- * Photos are referenced by their local file names only — the image files stay
- * in the app's images directory and are not bundled into the JSON.
+ * Photos travel with the file: version 2 embeds each live image's full file and
+ * thumbnail as base64 under `files` (keyed by image id) so a restore on another
+ * phone — or after a reinstall, where sandbox paths change — still shows them.
+ * `buildBackup`/`importBackup` stay pure DB code; the file bytes are read and
+ * written by `backup-file.ts`.
  *
  * Restore is an additive merge: rows whose id is already on the device are
  * left alone (never overwritten, never resurrected from a tombstone), and
@@ -20,7 +23,13 @@ import type { Db } from "./types";
  */
 
 export const BACKUP_FORMAT = "yaga-backup";
-export const BACKUP_VERSION = 1;
+export const BACKUP_VERSION = 2;
+
+/** Base64 bytes of one image's files; either half may be absent. */
+export interface BackupImageFiles {
+  local?: string;
+  thumbnail?: string;
+}
 
 export interface BackupFile {
   format: typeof BACKUP_FORMAT;
@@ -28,6 +37,8 @@ export interface BackupFile {
   exportedAt: string;
   /** Live rows per table, camelCase keys as the schema names them. */
   tables: Record<string, Record<string, unknown>[]>;
+  /** Image file bytes, keyed by image id. Absent in version 1 backups. */
+  files: Record<string, BackupImageFiles>;
 }
 
 /** Domain tables worth keeping; sync bookkeeping (outbox, cursors) is not. */
@@ -65,6 +76,7 @@ export function buildBackup(db: Db, now: Date = new Date()): BackupFile {
     version: BACKUP_VERSION,
     exportedAt: now.toISOString(),
     tables,
+    files: {},
   };
 }
 
@@ -103,11 +115,30 @@ export function parseBackup(text: string): BackupFile {
         )
       : [];
   }
+  const files: Record<string, BackupImageFiles> = {};
+  const rawFiles = typeof raw.files === "object" && raw.files !== null ? (raw.files as Record<string, unknown>) : {};
+  for (const [imageId, entry] of Object.entries(rawFiles)) {
+    if (imageId === "" || typeof entry !== "object" || entry === null) {
+      continue;
+    }
+    const rawEntry = entry as Record<string, unknown>;
+    const kept: BackupImageFiles = {};
+    if (typeof rawEntry.local === "string" && rawEntry.local !== "") {
+      kept.local = rawEntry.local;
+    }
+    if (typeof rawEntry.thumbnail === "string" && rawEntry.thumbnail !== "") {
+      kept.thumbnail = rawEntry.thumbnail;
+    }
+    if (kept.local !== undefined || kept.thumbnail !== undefined) {
+      files[imageId] = kept;
+    }
+  }
   return {
     format: BACKUP_FORMAT,
     version: raw.version,
     exportedAt: typeof raw.exportedAt === "string" ? raw.exportedAt : "",
     tables,
+    files,
   };
 }
 

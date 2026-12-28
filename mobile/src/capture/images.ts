@@ -1,4 +1,5 @@
 import { Directory, File, Paths } from "expo-file-system";
+import * as LegacyFileSystem from "expo-file-system/legacy";
 import { ImageManipulator, SaveFormat } from "expo-image-manipulator";
 import * as ImagePicker from "expo-image-picker";
 import { sha256 } from "js-sha256";
@@ -77,6 +78,39 @@ export async function ingestImage(db: Db, sourceUri: string): Promise<IngestedIm
   });
 
   return { record };
+}
+
+/**
+ * Reads a stored image file as base64 for the offline backup. Null when the
+ * file is already gone — the backup keeps the row, just without the bytes.
+ */
+export async function readImageBase64(uri: string | null | undefined): Promise<string | null> {
+  if (uri === null || uri === undefined || uri === "") {
+    return null;
+  }
+  try {
+    return await LegacyFileSystem.readAsStringAsync(uri, { encoding: "base64" });
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Writes a backup's base64 image back into the images directory under a
+ * deterministic name, returning its new uri (sandbox paths change on restore).
+ */
+export async function writeRestoredImage(name: string, base64: string): Promise<string | null> {
+  try {
+    const target = new File(imagesDirectory(), name);
+    if (target.exists) {
+      target.delete();
+    }
+    target.create({ overwrite: true });
+    await LegacyFileSystem.writeAsStringAsync(target.uri, base64, { encoding: "base64" });
+    return target.uri;
+  } catch {
+    return null;
+  }
 }
 
 /** Deletes a candidate cutout file; a leftover in the cache is harmless. */
