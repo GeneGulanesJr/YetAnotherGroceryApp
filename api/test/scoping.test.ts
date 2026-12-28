@@ -1,5 +1,5 @@
 /**
- * Per-user data scoping + family sharing (auth.ts AUTH_TODO):
+ * Per-user data scoping + family sharing:
  * - a user's sync pull and analytics only see their own household's rows
  * - a device id is bound to the user who first registered it
  * - joining a household with an invite code shares that household's rows
