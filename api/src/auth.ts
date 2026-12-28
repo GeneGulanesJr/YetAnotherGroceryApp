@@ -101,15 +101,4 @@ export function createSessionPreHandler(options: AuthGuardOptions) {
   };
 }
 
-export const AUTH_TODO = `
-TODO(auth): per-user data scoping (device registration).
-Session verification is live (see createAuthPreHandler); what remains from the
-original plan:
-  1. Bind the session user to the device id (device registration table) and
-     reject devices that do not belong to the authenticated user.
-  2. Scope all queries (sync + analytics) by the authenticated user id —
-     the canonical tables are still keyed by device_id only, and pull is
-     global, so user partitioning needs a schema migration (user_id column
-     or user-scoped device keys) before it can be enforced.
-No secret material lives in this repository.
-`.trim();
+// Session verification only — per-user data scoping lives in scope.ts.

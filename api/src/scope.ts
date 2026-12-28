@@ -1,5 +1,5 @@
 /**
- * Per-user data scoping + family sharing (auth.ts AUTH_TODO).
+ * Per-user data scoping + family sharing.
  *
  * Every synced row carries a server-owned `household_id`. A household is the
  * unit of ownership: your personal one starts with just you, and family

@@ -275,7 +275,7 @@ export const syncMeta = sqliteTable("sync_meta", {
 });
 
 // ---------------------------------------------------------------------------
-// Per-user scoping (auth.ts AUTH_TODO) and family sharing. A household owns
+// Per-user scoping and family sharing. A household owns
 // every synced row; a user belongs to one household, and each device is bound
 // to the user who registered it.
 //
